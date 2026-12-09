@@ -68,6 +68,21 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def list_active_gacha_ids(self, now_ts: int) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute(
+                "SELECT id FROM gacha_data WHERE start_date <= ? AND end_date >= ? ORDER BY disp_order, id",
+                (now_ts, now_ts),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
     def get_gacha_pool(self, gacha_id: int) -> list[dict[str, Any]]:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:
@@ -303,8 +318,9 @@ class MasterDataStore:
         return out
 
     def find_money_item_ids(self) -> list[int]:
-        keys = ("お金", "ゴールド", "Money", "money", "Gold")
-        return [i for i, n in self._names(23).items() if any(k in n for k in keys)]
+        # exact names only: substring matching also hit ~20 chocolates and GOLD coins (e.g. ゴールドシップの手作りチョコ)
+        keys = {"お金", "ゴールド", "マニー", "Money", "Gold"}
+        return [i for i, n in self._names(23).items() if n.strip() in keys]
 
     def search_cards(self, q: str = "", kind: str = "chara", limit: int = 60) -> list[dict[str, Any]]:
         charas = self._names(6)

@@ -25,6 +25,18 @@ KNOWN: dict[str, dict[str, Any]] = {
 }
 
 
+def get_db_override(db_path: Path, endpoint: str) -> dict[str, Any] | None:
+    """Only a reply pasted into the Endpoints tab (no built-in guesses)."""
+    with db_session(db_path) as conn:
+        r = conn.execute("SELECT response_json FROM endpoint_overrides WHERE endpoint = ? AND enabled = 1", (endpoint,)).fetchone()
+    if r:
+        try:
+            return json.loads(r["response_json"])
+        except ValueError:
+            return None
+    return None
+
+
 def get_override(db_path: Path, endpoint: str) -> dict[str, Any] | None:
     with db_session(db_path) as conn:
         r = conn.execute("SELECT response_json FROM endpoint_overrides WHERE endpoint = ? AND enabled = 1", (endpoint,)).fetchone()

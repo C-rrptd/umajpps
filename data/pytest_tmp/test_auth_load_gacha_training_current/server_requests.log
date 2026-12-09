@@ -1,0 +1,131 @@
+[2026-12-09 10:04:43.958] GET /health -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (182B, ct=): {"status": "ok", "master": {"master_mdb_present": true, "meta_sqlite_present": true, "counts": {"chara_data": 175, "card_data": 278, "support_card_data": 572, "skill_data": 2255, "gacha_data": 724}}}
+  REQ /umamusume/tool/signup fmt=msgpack keys=['device_id', 'name']
+[2026-12-09 10:04:43.971] POST /umamusume/tool/signup -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-type": "application/x-msgpack", "content-length": "42"}
+  SEND (42B, ct=application/x-msgpack): {"device_id": "test-udid-001", "name": "TestTrainer"}
+  RECV (317B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "87d8e756be7c9d0be595f975b46d04e3", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"auth_key": "846fa772e667fc01b4142fbc37988938e244d42e5eca756a"}}
+  REQ /umamusume/tool/start_session fmt=json keys=['viewer_id']
+[2026-12-09 10:04:43.983] POST /umamusume/tool/start_session -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "23", "content-type": "application/json"}
+  SEND (23B, ct=application/json): {"viewer_id": 100000001}
+  RECV (548B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"is_tutorial": true, "resource_version": "00000000", "attest": false, "nonce": "b917f001973496103fde0f0d6ef52d1d", "terms_updated": false, "auth_key": "846fa772e667fc01b4142fbc37988938e244d42e5eca756a"}}
+  REQ /umamusume/read_info/index fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:43.986] POST /umamusume/read_info/index -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (375B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"home_poster_data_array": []}}
+  REQ /umamusume/present/index fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:43.989] POST /umamusume/present/index -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (389B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"present_array": [], "no_receive_count": 0}}
+  REQ /umamusume/mission/index fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:43.991] POST /umamusume/mission/index -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (366B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"mission_array": []}}
+  REQ /umamusume/gacha/load fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:43.996] POST /umamusume/gacha/load -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (401B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810683, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"gacha_info_list": [{"id": 1, "is_daily_draw_end": 0}]}}
+  REQ /umamusume/load/index fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:44.004] POST /umamusume/load/index -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (7670B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"common_define": {"change_date_hour": 5, "trained_chara_default_save_num": 15, "max_trainer_point": 100, "trainer_point_recovery_time": 600, "trainer_point_recovery_unit_value": 1, "max_race_point": 5, "race_point_recovery_time": 7200, "race_point_recovery_unit_value": 1, "single_mode_trainer_point_use_value": 30}, "user_info": {"viewer_id": 100000001, "name": "TestTrainer", "honor_data": null, "sex": 1, "tutorial_step": 0, "leader_chara_id": 1001, "support_card_id_array": [10001, 20001, 30001], "partner_chara_id_array": [], "bonus_follow_num": 0, "comment": "Private Server", "birth_day": "", "fan": 0, "directory_level": 1, "rank_score": 0, "best_team_evaluation_point": 0, "create_time": "2026-12-09 10:04:43", "update_time": "2026-12-09 10:04:43", "leader_chara_dress_id": 100101}, "coin_info": {"coin": 0, "fcoin": 15000}, "trained_chara": [], "trained_chara_favorite_array": [], "trained_chara_extend_save_num": 0, "chara_list": [{"chara_id": 1001, "training_num": 0, "love_point": 0, "love_point_pool": 0, "fan": 0, "create_time": "2026-12-09 10:04:43"}, {"chara_id": 1002, "training_num": 0, "love_point": 0, "love_point_pool": 0, "fan": 0, 
+  REQ /umamusume/gacha/exec fmt=json keys=['viewer_id', 'sid', 'gacha_id', 'draw_num', 'seed']
+[2026-12-09 10:04:44.024] POST /umamusume/gacha/exec -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "102", "content-type": "application/json"}
+  SEND (102B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "gacha_id": 1, "draw_num": 10, "seed": 123}
+  RECV (2708B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"gacha_result_list": [{"card_type": 1, "card_id": 100701, "piece_id": 0, "common_item_category": 0, "common_item_id": 0, "convert_piece_num": 0, "convert_common_item_num": 0, "additional_piece_num": 0, "new_flag": 1, "win_prize": 2}, {"card_type": 1, "card_id": 100401, "piece_id": 0, "common_item_category": 0, "common_item_id": 0, "convert_piece_num": 0, "convert_common_item_num": 0, "additional_piece_num": 0, "new_flag": 1, "win_prize": 1}, {"card_type": 1, "card_id": 100701, "piece_id": 0, "common_item_category": 0, "common_item_id": 0, "convert_piece_num": 5, "convert_common_item_num": 1, "additional_piece_num": 0, "new_flag": 0, "win_prize": 2}, {"card_type": 1, "card_id": 100701, "piece_id": 0, "common_item_category": 0, "common_item_id": 0, "convert_piece_num": 5, "convert_common_item_num": 1, "additional_piece_num": 0, "new_flag": 0, "win_prize": 1}, {"card_type": 1, "card_id": 101003, "piece_id": 0, "common_item_category": 0, "common_item_id": 0, "convert_piece_num": 0, "convert_common_item_num": 0, "additional_piece_num": 0, "new_flag": 1, "win_prize": 1}, {"card_type": 1, "card_id": 100801, "piece_id": 0, "common_item_category"
+  REQ /umamusume/single_mode/start fmt=json keys=['viewer_id', 'sid', 'card_id', 'seed']
+[2026-12-09 10:04:44.035] POST /umamusume/single_mode/start -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "91", "content-type": "application/json"}
+  SEND (91B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "card_id": 100101, "seed": 77}
+  RECV (753B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"single_mode_start_common": {"chara_info": {"single_mode_chara_id": 1, "card_id": 100101, "chara_grade": 1, "speed": 100, "stamina": 100, "power": 100, "wiz": 100, "guts": 100, "vital": 100, "max_speed": 1200, "max_stamina": 1200, "max_power": 1200, "max_wiz": 1200, "max_guts": 1200, "max_vital": 100, "motivation": 3, "fans": 1, "rarity": 3, "skill_point": 120, "turn": 1, "status": "active"}, "turn": 1}}}
+  REQ /umamusume/single_mode/exec_command fmt=json keys=['viewer_id', 'sid', 'single_mode_chara_id', 'command_id']
+[2026-12-09 10:04:44.049] POST /umamusume/single_mode/exec_command -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "106", "content-type": "application/json"}
+  SEND (106B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "single_mode_chara_id": 1, "command_id": 101}
+  RECV (913B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"chara_info": {"single_mode_chara_id": 1, "card_id": 100101, "chara_grade": 1, "speed": 112, "stamina": 100, "power": 106, "wiz": 100, "guts": 100, "vital": 80, "max_speed": 1200, "max_stamina": 1200, "max_power": 1200, "max_wiz": 1200, "max_guts": 1200, "max_vital": 100, "motivation": 3, "fans": 1, "rarity": 3, "skill_point": 124, "turn": 2, "status": "active"}, "command_result": {"command_id": 101, "sub_id": 0, "result_state": 0}, "gain_parameter_info": {"gain_partner_support_effect_array": [], "effected_command_id_array": [101]}, "unchecked_event_array": []}}
+  REQ /umamusume/single_mode/race_sim fmt=json keys=['viewer_id', 'sid', 'single_mode_chara_id', 'seed']
+[2026-12-09 10:04:44.061] POST /umamusume/single_mode/race_sim -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "99", "content-type": "application/json"}
+  SEND (99B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "single_mode_chara_id": 1, "seed": 99}
+  RECV (515B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"race_program_id": 1001, "placement": 7, "num_runners": 12, "fan_gain": 2400, "skill_point_gain": 30, "seed": 99, "finish_order": [9, 4, 7, 8, 10, 11, 0, 6, 5, 3, 1, 2]}}
+  REQ /umamusume/single_mode/finish fmt=json keys=['viewer_id', 'sid', 'single_mode_chara_id']
+[2026-12-09 10:04:44.071] POST /umamusume/single_mode/finish -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "89", "content-type": "application/json"}
+  SEND (89B, ct=application/json): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "single_mode_chara_id": 1}
+  RECV (401B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"trained_chara_id": 1, "rank_score": 826, "fans": 2401}}
+[2026-12-09 10:04:44.081] PUT /admin/api/variables/training.stat_gain_multiplier -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "15", "content-type": "application/json"}
+  SEND (15B, ct=application/json): {"value": "2.5"}
+  RECV (247B, ct=): {"key": "training.stat_gain_multiplier", "value_type": "float", "default_value": "1.0", "current_value": "2.5", "min_value": "0.1", "max_value": "20.0", "description": "Multiplier applied to training stat gains.", "version": 2, "updated_at": "2026-12-09 10:04:44"}
+[2026-12-09 10:04:44.085] PUT /admin/api/variables/training.stat_gain_multiplier -> 400
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "17", "content-type": "application/json"}
+  SEND (17B, ct=application/json): {"value": "999.0"}
+  RECV (58B, ct=): {"detail": "training.stat_gain_multiplier must be <= 20.0"}
+[2026-12-09 10:04:44.095] POST /admin/api/backups -> 200
+  HDRS: {"content-length": "0", "accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (56B, ct=): {"filename": "private_server_manual_20261209T100444Z.db"}
+[2026-12-09 10:04:44.106] POST /admin/api/backups/restore -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "56", "content-type": "application/json"}
+  SEND (56B, ct=application/json): {"filename": "private_server_manual_20261209T100444Z.db"}
+  RECV (76B, ct=): {"status": "restored", "filename": "private_server_manual_20261209T100444Z.db"}
+[2026-12-09 10:04:44.137] GET /admin/api/overview -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (28996B, ct=): {"accounts": [{"viewer_id": 100000001, "udid": "test-udid-001", "name": "TestTrainer", "coin": 0, "fcoin": 13500, "fan": 2401, "tp": 100, "rp": 5, "created_at": "2026-12-09 10:04:43"}], "active_viewer_id": 0, "active_banner_id": 0, "active_event_id": 0, "banners": [{"id": 50255, "card_type": 2, "start_date": 1796094000, "end_date": 1799031599, "name": "SSR確定パワーガチャ"}, {"id": 50254, "card_type": 2, "start_date": 1794279600, "end_date": 1798426799, "name": "スタンプシートガチャ"}, {"id": 50253, "card_type": 1, "start_date": 1796007600, "end_date": 1796957999, "name": "★3確定クリスマスガチャ"}, {"id": 50252, "card_type": 2, "start_date": 1793588400, "end_date": 1796093999, "name": "SSR確定賢さガチャ"}, {"id": 50251, "card_type": 2, "start_date": 1792983600, "end_date": 1796007599, "name": "SSR確定 新育成シナリオ応援ガチャ第2R"}, {"id": 50250, "card_type": 2, "start_date": 1792983600, "end_date": 1796007599, "name": "SSR確定 新育成シナリオ応援ガチャ第1R"}, {"id": 50249, "card_type": 1, "start_date": 1792983600, "end_date": 1796007599, "name": "★3確定 新育成シナリオ応援ガチャ"}, {"id": 50248, "card_type": 2, "start_date": 1790823600, "end_date": 1793588399, "name": "SSR確定スピードガチャ"}, {"id": 50247, "card_type": 2, "start_date": 1789095600, "end_date": 1791860399, "name": "SSR確定 凱旋門賞ガチャ"}, {"id": 50246, "card_type": 1, "start_date": 1789095600, "end_date": 1791860399, "name": "★3確定 凱旋門賞ガチャ"}, {"id": 50245, "card_type": 2, "start_date": 1788231600, "end_date": 1790823599, "name": "SSR確定パワーガチャ"}, {"id": 50244, "card_type": 2, "start_date": 1787540400, "end_
+[2026-12-09 10:04:44.140] GET /admin -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (13477B, ct=): <binary 13477B hex=3c21444f43545950452068746d6c3e0a3c68746d6c206c616e673d22656e223e0a3c686561643e0a20203c6d65746120>
+[2026-12-09 10:04:44.144] GET /admin/api/assets/lookup -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (243B, ct=): {"query": "//Windows", "meta": {"i": 2, "n": "//Windows", "d": null, "g": 0, "l": 778, "c": 803157402800918353, "h": "HWHT4NXGBNV2QZS5ESSWLFTGRYC7JIF4", "m": "manifest2", "k": 2, "s": 1}, "local_path": null, "exists": false, "swapped": false, "size_bytes": 0, "sha256": null}
+[2026-12-09 10:04:44.341] GET /admin/api/assets/search -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (374B, ct=): {"items": [{"name": "sound/b/snd_bgm_title.acb", "hash": "KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ", "category": "sound", "size_bytes": 6976, "game_title": "CueSheet: snd_bgm_title", "swapped": false}, {"name": "sound/b/snd_bgm_title.awb", "hash": "JCFMCHIFFL3XQWHZJ43DHO45JLS3ZVAR", "category": "sound", "size_bytes": 1165344, "game_title": "CueSheet: snd_bgm_title", "swapped": false}], "active_swaps": []}
+[2026-12-09 10:04:44.425] POST /admin/api/assets/swap -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "434", "content-type": "multipart/form-data; boundary=a3d12ad37ca3c389cb63049bb8623313"}
+  SEND (434B, ct=multipart/form-data; boundary=a3d12ad37ca3c389cb63049bb8623313): <binary 434B hex=2d2d61336431326164333763613363333839636236333034396262383632333331330d0a436f6e74656e742d44697370>
+  RECV (481B, ct=): {"asset_hash": "KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ", "asset_name": "sound/b/snd_bgm_title.acb", "category": "sound", "override_path": "C:\\Users\\C_rrptd\\.gemini\\antigravity\\scratch\\umamusume-private-server\\data\\pytest_tmp\\test_auth_load_gacha_training_0\\overrides\\KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ", "backup_path": null, "original_sha256": null, "override_sha256": "d1cc0c518bbf38a687f1f87be69ce8a0b46060699f30acc92dccb9502528cdaa", "applied_to_disk": 0, "updated_at": "2026-12-09 10:04:44"}
+[2026-12-09 10:04:44.542] GET /dl/KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (20B, ct=): <binary 20B hex=435553544f4d5f415544494f5f5041594c4f4144>
+[2026-12-09 10:04:44.552] POST /admin/api/assets/restore/KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ -> 200
+  HDRS: {"content-length": "0", "accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (110B, ct=): {"status": "restored", "asset_hash": "KXGVABXVRIDU4JOLN3USKYHIVHSFO4FQ", "asset_name": "sound/b/snd_bgm_title.acb"}
+  REQ /umamusume/some/unimplemented_endpoint fmt=msgpack keys=['viewer_id', 'sid']
+[2026-12-09 10:04:44.555] POST /umamusume/some/unimplemented_endpoint -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-type": "application/x-msgpack", "content-length": "54"}
+  SEND (54B, ct=application/x-msgpack): {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d"}
+  RECV (258B, ct=): {"data_headers": {"viewer_id": 100000001, "sid": "b917f001973496103fde0f0d6ef52d1d", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {}}
+[2026-12-09 10:04:44.566] POST /admin/api/accounts -> 200
+  HDRS: {"content-length": "0", "accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (126B, ct=): {"viewer_id": 100000002, "auth_key": "a5647dd01aadbdb3f27726c5d02cddb9c657f3be8510ca93", "sid": "61dd8ca8e61326d23e000375bd700ead"}
+[2026-12-09 10:04:44.576] PUT /admin/api/accounts/active/100000002 -> 200
+  HDRS: {"content-length": "0", "accept": "*/*", "user-agent": "testclient"}
+  SEND (0B, ct=): <empty>
+  RECV (271B, ct=): {"key": "account.active_viewer_id", "value_type": "int", "default_value": "0", "current_value": "100000002", "min_value": "0", "max_value": "2147483647", "description": "Selected account viewer_id to play as (0 = use client viewer_id).", "version": 2, "updated_at": "2026-12-09 10:04:44"}
+  REQ /umamusume/tool/start_session fmt=json keys=['viewer_id']
+[2026-12-09 10:04:44.586] POST /umamusume/tool/start_session -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "23", "content-type": "application/json"}
+  SEND (23B, ct=application/json): {"viewer_id": 999999999}
+  RECV (548B, ct=): {"data_headers": {"viewer_id": 100000002, "sid": "d5694319b1e9d04ab10e3a1b19b4ed19", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"is_tutorial": true, "resource_version": "00000000", "attest": false, "nonce": "d5694319b1e9d04ab10e3a1b19b4ed19", "terms_updated": false, "auth_key": "a5647dd01aadbdb3f27726c5d02cddb9c657f3be8510ca93"}}
+  REQ /umamusume/load/index fmt=json keys=['viewer_id', 'sid']
+[2026-12-09 10:04:44.595] POST /umamusume/load/index -> 200
+  HDRS: {"accept": "*/*", "user-agent": "testclient", "content-length": "64", "content-type": "application/json"}
+  SEND (64B, ct=application/json): {"viewer_id": 999999999, "sid": "d5694319b1e9d04ab10e3a1b19b4ed19"}
+  RECV (7669B, ct=): {"data_headers": {"viewer_id": 100000002, "sid": "d5694319b1e9d04ab10e3a1b19b4ed19", "servertime": 1796810684, "result_code": 1, "error_message": "", "notifications": null, "server_list": null, "store_url": "", "service_preparation_message": "", "resource_version": "00000000", "nonce": "", "account_deletion_cancellation_period": ""}, "data": {"common_define": {"change_date_hour": 5, "trained_chara_default_save_num": 15, "max_trainer_point": 100, "trainer_point_recovery_time": 600, "trainer_point_recovery_unit_value": 1, "max_race_point": 5, "race_point_recovery_time": 7200, "race_point_recovery_unit_value": 1, "single_mode_trainer_point_use_value": 30}, "user_info": {"viewer_id": 100000002, "name": "AltTrainer", "honor_data": null, "sex": 1, "tutorial_step": 0, "leader_chara_id": 1001, "support_card_id_array": [10001, 20001, 30001], "partner_chara_id_array": [], "bonus_follow_num": 0, "comment": "Private Server", "birth_day": "", "fan": 0, "directory_level": 1, "rank_score": 0, "best_team_evaluation_point": 0, "create_time": "2026-12-09 10:04:44", "update_time": "2026-12-09 10:04:44", "leader_chara_dress_id": 100101}, "coin_info": {"coin": 0, "fcoin": 15000}, "trained_chara": [], "trained_chara_favorite_array": [], "trained_chara_extend_save_num": 0, "chara_list": [{"chara_id": 1001, "training_num": 0, "love_point": 0, "love_point_pool": 0, "fan": 0, "create_time": "2026-12-09 10:04:44"}, {"chara_id": 1002, "training_num": 0, "love_point": 0, "love_point_pool": 0, "fan": 0, "

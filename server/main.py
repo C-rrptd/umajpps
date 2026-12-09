@@ -13,9 +13,10 @@ import httpx
 from server.admin.routes import build_admin_router
 from server.codec import decode_request, encode_response
 from server.config import Settings, get_settings
-from server.db import init_db
+from server.db import db_session, init_db
 from server.master_data import MasterDataStore
 from server.models import wrap_response
+from server import schema
 from server.services import assets, auth, gacha, player, race, training
 from server.services import live_swap, stubs
 from server.services.variables import get_variable, seed_default_variables
@@ -148,6 +149,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         res = auth.signup(cfg.db_path, udid=req.get("device_id"), name=req.get("name", "Trainer"))
         return _reply(res["viewer_id"], res["sid"], {"auth_key": res["auth_key"]}, fmt)
 
+    # shortcut: client sends tutorial steps 100/110/120/..., so 100 is mid-tutorial. 1000 is a guessed "finished" value, confirm against dump.cs.
+    TUTORIAL_DONE_STEP = 1000
+
+    def _force_tutorial_done(vid: int) -> None:
+        with db_session(cfg.db_path) as conn:
+            conn.execute(
+                "UPDATE accounts SET tutorial_step = ? WHERE viewer_id = ? AND tutorial_step < ?",
+                (TUTORIAL_DONE_STEP, vid, TUTORIAL_DONE_STEP),
+            )
+
+    def _tutorial_step(vid: int) -> int:
+        with db_session(cfg.db_path) as conn:
+            row = conn.execute("SELECT tutorial_step FROM accounts WHERE viewer_id = ?", (vid,)).fetchone()
+        return int(row["tutorial_step"]) if row else 0
+
     @app.post("/umamusume/tool/start_session")
     @app.post("/tool/start_session")
     async def tool_start_session(request: Request) -> Response:
@@ -160,12 +176,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             viewer_id=target_vid,
             udid=None if active_vid > 0 else req.get("device_id"),
         )
+        _force_tutorial_done(session["viewer_id"])
         payload = wrap_response(
             viewer_id=session["viewer_id"],
             sid=session["sid"],
             resource_version=client_res_ver,
             data={
-                "is_tutorial": True,
+                "is_tutorial": _tutorial_step(session["viewer_id"]) < TUTORIAL_DONE_STEP,
                 "resource_version": client_res_ver,
                 "attest": False,
                 "nonce": session["sid"],
@@ -202,6 +219,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sid = session["sid"]
         else:
             sid = hdr_sid
+        _force_tutorial_done(vid)
         snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
         return _reply(vid, sid, snap, fmt)
 
@@ -225,13 +243,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/umamusume/gacha/load")
     @app.post("/gacha/load")
+    @app.post("/umamusume/gacha/index")
+    @app.post("/gacha/index")
     async def gacha_load(request: Request) -> Response:
+        import time
+
         req, fmt = await _parse(request)
+        schema_path = cfg.db_path.parent / "response_schema.json"
         active_banner = int(get_variable(cfg.db_path, "gacha.active_banner_id")) or 1
+        ids = app.state.master.list_active_gacha_ids(int(time.time())) or [active_banner]
+        base = schema.response_for("gacha/load", schema_path) or {}
+        tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
+        base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
         return _reply(
             int(req.get("viewer_id", 0)),
             request.headers.get("sid") or req.get("sid", ""),
-            {"gacha_info_list": [{"id": active_banner, "is_daily_draw_end": 0}]},
+            base,
             fmt,
         )
 
@@ -259,6 +286,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             draw_num=int(req.get("draw_num", 10)),
             seed=req.get("seed"),
         )
+        res = schema.merge(res, schema.response_for("gacha/exec", cfg.db_path.parent / "response_schema.json"))
         return _reply(vid, req.get("sid", ""), res, fmt)
 
     @app.post("/umamusume/single_mode/start")
@@ -345,12 +373,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             new_name = live_swap.rewrite_name(meta["n"], live_swap.get_swaps(cfg.db_path))
             if new_name != meta["n"]:
                 alt = assets.resolve_local_asset(app.state.master, cfg.asset_dir, new_name, db_path=cfg.db_path)
-                if alt["exists"] and alt["local_path"]:
+                if alt["exists"] and alt["local_path"] and alt["size_bytes"] > 0:
                     return FileResponse(alt["local_path"])
-        if info["exists"] and info["local_path"]:
+        # shortcut: 0-byte local bundle (truncated download) is treated as missing so CDN proxy can refill it
+        if info["exists"] and info["local_path"] and info["size_bytes"] > 0:
             return FileResponse(info["local_path"])
         if not cfg.cdn_version:
             raise HTTPException(status_code=404, detail="Local asset not found")
+        # shortcut: manifests stay 404 (the hook forces manifest sync); only bundles are proxied from the CDN.
+        if "/manifests/" in f"/{asset_path}":
+            raise HTTPException(status_code=404, detail="Manifest not proxied")
         # Proxy + cache from the real CDN, swapping the fake version segment for the real one.
         parts = asset_path.split("/")
         if parts and parts[0] == app.state.res_ver:
@@ -368,6 +400,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cache.write_bytes(r.content)
         return Response(content=r.content, media_type="application/octet-stream")
 
+    @app.post("/umamusume/tutorial/skip")
+    @app.post("/tutorial/skip")
+    async def tutorial_skip(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = int(req.get("viewer_id", 0)) or int(get_variable(cfg.db_path, "account.active_viewer_id"))
+        with db_session(cfg.db_path) as conn:
+            conn.execute("UPDATE accounts SET tutorial_step = ? WHERE viewer_id = ?", (TUTORIAL_DONE_STEP, vid))
+        snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), {"user_info": snap["user_info"]}, fmt)
+
+    @app.post("/umamusume/tutorial/update_step")
+    @app.post("/tutorial/update_step")
+    async def tutorial_update_step(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = int(req.get("viewer_id", 0)) or int(get_variable(cfg.db_path, "account.active_viewer_id"))
+        if "step" in req:  # client sends {"step": 110}, never lower the stored step
+            with db_session(cfg.db_path) as conn:
+                conn.execute("UPDATE accounts SET tutorial_step = MAX(tutorial_step, ?) WHERE viewer_id = ?", (int(req["step"]), vid))
+        snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), {"user_info": snap["user_info"]}, fmt)
+
     @app.post("/umamusume/{endpoint:path}")
     async def catch_all_game_api(endpoint: str, request: Request) -> Response:
         req, fmt = await _parse(request)
@@ -382,11 +435,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if "comment" in req:
                 ui["comment"] = str(req["comment"])
             return _reply(vid, sid, {"user_info": ui}, fmt)
-        override = stubs.get_override(cfg.db_path, endpoint)
-        if override is None:
+        # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
+        data = stubs.get_db_override(cfg.db_path, endpoint)
+        if data is None:
             stubs.note_unhandled(cfg.db_path, endpoint, req)
-            override = {}
-        return _reply(vid, sid, override, fmt, result_code=1)
+            data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json")
+            if data is None:
+                data = stubs.KNOWN.get(endpoint, {})
+        return _reply(vid, sid, data, fmt, result_code=1)
 
     return app
 

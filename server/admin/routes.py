@@ -33,12 +33,6 @@ class GrantCardBody(BaseModel):
     actor: str = "admin"
 
 
-class ItemBody(BaseModel):
-    item_id: int
-    number: int
-    actor: str = "admin"
-
-
 class RestoreBody(BaseModel):
     filename: str
 
@@ -117,15 +111,6 @@ def build_admin_router() -> APIRouter:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @router.put("/api/accounts/{viewer_id}/items")
-    def edit_item(viewer_id: int, body: ItemBody, request: Request) -> dict[str, Any]:
-        try:
-            return player.set_item(
-                request.app.state.settings.db_path, viewer_id, body.item_id, body.number, body.actor
-            )
-        except KeyError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-
     @router.post("/api/accounts/{viewer_id}/cards")
     def add_card(viewer_id: int, body: GrantCardBody, request: Request) -> dict[str, str]:
         player.grant_card(
@@ -164,24 +149,12 @@ def build_admin_router() -> APIRouter:
         request: Request,
         asset_target: str = Form(...),
         apply_to_disk: bool = Form(True),
-        file: UploadFile | None = File(None),
-        source_asset: str = Form(""),
+        file: UploadFile = File(...),
     ) -> dict[str, Any]:
         settings = request.app.state.settings
-        if file is not None:
-            content = await file.read()
-        elif source_asset:
-            # copy another game bundle over the target (needs the source downloaded in Persistent/dat)
-            src = assets.resolve_local_asset(
-                request.app.state.master, settings.asset_dir, source_asset, db_path=settings.db_path
-            )
-            if not src["exists"]:
-                raise HTTPException(status_code=404, detail="Source asset not in Persistent/dat; load it in-game once first")
-            content = Path(src["local_path"]).read_bytes()
-        else:
-            raise HTTPException(status_code=400, detail="Provide a file or a source_asset")
+        content = await file.read()
         if not content:
-            raise HTTPException(status_code=400, detail="Replacement is empty")
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
         return assets.swap_asset(
             db_path=settings.db_path,
             master=request.app.state.master,
@@ -221,4 +194,7 @@ def build_admin_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"status": "restored", "filename": target.name}
 
+    from server.admin.extra import register_extra
+
+    register_extra(router)
     return router

@@ -160,6 +160,21 @@ CREATE TABLE IF NOT EXISTS asset_swaps (
 """
 
 
+EXTRA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS admin_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gacha_slots (slot INTEGER PRIMARY KEY, target_id INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS live_swaps (
+    from_id INTEGER PRIMARY KEY, to_id INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS endpoint_overrides (
+    endpoint TEXT PRIMARY KEY, response_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS unhandled_endpoints (
+    endpoint TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, last_seen TEXT NOT NULL, last_keys TEXT NOT NULL DEFAULT ''
+);
+"""
+
+
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -189,9 +204,7 @@ def db_session(db_path: Path) -> Iterator[sqlite3.Connection]:
 def init_db(db_path: Path) -> None:
     with db_session(db_path) as conn:
         conn.executescript(MIGRATION_V1)
-        # existing DBs predate the sex column (client sends user/change_sex every launch)
-        if "sex" not in {r["name"] for r in conn.execute("PRAGMA table_info(accounts)")}:
-            conn.execute("ALTER TABLE accounts ADD COLUMN sex INTEGER NOT NULL DEFAULT 1")
+        conn.executescript(EXTRA_SCHEMA)
         row = conn.execute(
             "SELECT version FROM schema_migrations WHERE version = 1"
         ).fetchone()

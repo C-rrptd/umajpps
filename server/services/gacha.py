@@ -12,6 +12,22 @@ from server.master_data import MasterDataStore
 from server.services.variables import get_variable
 
 
+def load_slots(db_path: Path) -> tuple[list[int], bool]:
+    with db_session(db_path) as conn:
+        rows = {r["slot"]: r["target_id"] for r in conn.execute("SELECT slot, target_id FROM gacha_slots")}
+        allf = conn.execute("SELECT value FROM admin_kv WHERE key = 'gacha.slot_all'").fetchone()
+    return [int(rows.get(i, 0)) for i in range(1, 11)], bool(allf and allf["value"] == "1")
+
+
+def save_slots(db_path: Path, slots: list[int], change_all: bool) -> None:
+    with db_session(db_path) as conn:
+        for i, t in enumerate((list(slots) + [0] * 10)[:10], 1):
+            conn.execute("INSERT INTO gacha_slots (slot, target_id) VALUES (?, ?) "
+                         "ON CONFLICT(slot) DO UPDATE SET target_id = excluded.target_id", (i, int(t or 0)))
+        conn.execute("INSERT INTO admin_kv (key, value) VALUES ('gacha.slot_all', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", ("1" if change_all else "0",))
+
+
 def exec_gacha(
     db_path: Path,
     master: MasterDataStore,
@@ -41,6 +57,7 @@ def exec_gacha(
         bucket = by_rarity.get(rarity) or pool
         return rng.choice(bucket)
 
+    slots, slot_all = load_slots(db_path)
     now = utc_now_iso()
     with db_session(db_path) as conn:
         acc = conn.execute(
@@ -72,6 +89,11 @@ def exec_gacha(
                 target_rarity = 1
 
             picked = pick_from_rarity(target_rarity)
+            forced = slots[0] if slot_all else slots[idx]
+            fixed = master.resolve_gacha_target(forced) if forced else None
+            if fixed:
+                picked = {"card_id": fixed["card_id"], "card_type": fixed["card_type"]}
+                target_rarity = max(1, min(3, fixed["rarity"]))
             card_id = int(picked["card_id"])
             card_type = int(picked.get("card_type", 1))
             new_flag = 0

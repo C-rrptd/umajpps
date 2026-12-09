@@ -1,341 +1,278 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Umamusume JP Private Server — Admin</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
-    h1, h2 { color: #38bdf8; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 16px; overflow: hidden; }
-    .table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
-    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; word-break: break-all; vertical-align: top; }
-    tr.selectable:hover { background: #334155; cursor: pointer; }
-    tr.selected-row { background: #0c4a6e; }
-    input, button { padding: 6px 10px; border-radius: 4px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
-    button { background: #0284c7; border-color: #0284c7; cursor: pointer; }
-    button:hover { background: #0369a1; }
-    .muted { color: #94a3b8; font-size: 12px; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Uma Private Server — Admin</title>
+<style>
+  :root { --bg:#0b1020; --panel:#141b2f; --line:#26304d; --text:#e6ebf5; --mute:#8a96b3; --acc:#5aa9ff; --ok:#3ddc97; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; gap:14px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:18px; } header small { color:var(--mute); }
+  nav { display:flex; gap:4px; padding:8px 14px; border-bottom:1px solid var(--line); overflow-x:auto; position:sticky; top:0; background:var(--bg); z-index:5; }
+  nav button { background:none; border:0; color:var(--mute); padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px; white-space:nowrap; }
+  nav button.on { background:var(--panel); color:var(--acc); font-weight:600; }
+  main { padding:16px; max-width:1100px; margin:0 auto; }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  h2 { margin:0 0 12px; font-size:15px; color:var(--acc); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .grow { flex:1; min-width:140px; }
+  input, select, textarea { background:#0d1428; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; min-width:0; }
+  textarea { width:100%; min-height:90px; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  button.b { background:var(--acc); color:#06101f; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button.b:hover { filter:brightness(1.1); } button.b.alt { background:#26304d; color:var(--text); } button.b.del { background:#4a2230; color:#ffb3b3; }
+  table { width:100%; border-collapse:collapse; } th { text-align:left; color:var(--mute); font-weight:500; font-size:12px; }
+  th, td { padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  td input { width:100%; } .num { width:110px; } .mute { color:var(--mute); font-size:12px; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .tbl { overflow-x:auto; max-height:460px; overflow-y:auto; }
+  .slots { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
+  .slot { background:#0d1428; border:1px solid var(--line); border-radius:10px; padding:10px; }
+  .slot b { color:var(--acc); } .slot input { width:100%; margin-top:6px; }
+  .chip { display:inline-flex; gap:6px; align-items:center; background:#0d1428; border:1px solid var(--line); border-radius:999px; padding:4px 10px; margin:3px; cursor:pointer; }
+  .chip:hover { border-color:var(--acc); }
+  #toast { position:fixed; bottom:16px; right:16px; background:#0d1428; border:1px solid var(--line); border-radius:10px; padding:10px 14px; max-width:80vw; display:none; z-index:20; }
+  .path { font-family:ui-monospace,Consolas,monospace; font-size:12px; word-break:break-all; }
+</style>
 </head>
 <body>
-  <h1>Umamusume JP Private Server — Control Panel</h1>
-  <p class="muted" id="master-status">Loading master &amp; database state...</p>
+<header><h1>Umamusume Private Server</h1><small id="status">loading…</small></header>
+<nav id="tabs"></nav>
+<main>
 
-  <div class="grid">
-    <div class="card">
-      <h2>Past Banners &amp; Story Events</h2>
-      <div style="margin-bottom:10px;">
-        <div class="muted">Active Gacha Banner:</div>
-        <select id="banner-select" style="width:75%;"></select>
-        <button onclick="setBanner()">Set Banner</button>
-      </div>
-      <div>
-        <div class="muted">Active Story Event:</div>
-        <select id="event-select" style="width:75%;"></select>
-        <button onclick="setEvent()">Set Event</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Game Variables</h2>
-      <table id="vars-table"><thead><tr><th>Key</th><th>Value</th><th>Range</th><th></th></tr></thead><tbody></tbody></table>
-    </div>
-
-    <div class="card">
-      <h2>Player Accounts</h2>
-      <div style="margin-bottom:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <input id="new-name" placeholder="Trainer name" value="Trainer" />
-        <button onclick="createAccount()">Create Account</button>
-        <button onclick="setActiveAccount(0)">Use Client ID (Auto)</button>
-        <span class="muted" id="active-account-label"></span>
-      </div>
-      <div class="table-wrap">
-        <table id="acc-table"><thead><tr><th>Play As</th><th>Viewer ID</th><th>Name</th><th>Gold</th><th>Carats</th><th>TP</th><th></th></tr></thead><tbody></tbody></table>
-      </div>
-      <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <span class="muted">Grant to viewer</span>
-        <input id="grant-vid" placeholder="viewer id" size="10" />
-        <input id="grant-item" placeholder="item id" size="8" />
-        <input id="grant-num" placeholder="amount" size="8" />
-        <button onclick="setItem()">Set Item</button>
-        <input id="grant-card" placeholder="card id" size="8" />
-        <button onclick="grantCard()">Grant Card</button>
-      </div>
-      <div class="muted">Changes show up in-game after the client re-logs (restart to title).</div>
-    </div>
-
-    <div class="card">
-      <h2>Asset Browser &amp; Real-Time Swapper</h2>
-      <div style="margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;">
-        <select id="asset-cat" onchange="searchAssets()">
-          <option value="all">All Assets</option>
-          <option value="audio">Audio (.acb/.awb)</option>
-          <option value="model">3D Models</option>
-          <option value="texture">Textures</option>
-        </select>
-        <input id="asset-q" placeholder="Search title, path, ID, or hash (e.g. bgm, 1001, スペシャルウィーク)" style="flex:1;" onkeydown="if(event.key==='Enter') searchAssets()" />
-        <button onclick="searchAssets()">Search</button>
-      </div>
-      <div id="swap-box" style="margin-bottom:12px; padding:10px; background:#0f172a; border:1px solid #334155; border-radius:6px;">
-        <div class="muted">Selected Game Object:</div>
-        <div id="selected-label" style="margin:4px 0 8px 0; font-weight:600;">None selected — click "Select" on any row below</div>
-        <input type="hidden" id="selected-hash" value="" />
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <input type="file" id="swap-file" />
-          <span class="muted">or game asset:</span>
-          <span id="source-label" class="muted">none (use "As source" on a row)</span>
-          <input type="hidden" id="source-hash" value="" />
-          <label class="muted"><input type="checkbox" id="apply-disk" checked /> Apply to Persistent/dat</label>
-          <button onclick="swapSelected()">Upload &amp; Swap</button>
-        </div>
-        <div id="swap-status" class="muted" style="margin-top:6px;"></div>
-      </div>
-      <div class="table-wrap">
-        <table id="asset-table"><thead><tr><th style="width:70px;">Pick</th><th style="width:28%;">In-Game Title / Cue</th><th>Asset Path</th><th style="width:80px;">Status</th></tr></thead><tbody></tbody></table>
-      </div>
-      <hr style="border-color:#334155" />
-      <h3>DB Backups</h3>
-      <button onclick="createBackup()">Create DB Backup</button>
-      <ul id="backup-list"></ul>
-    </div>
-
-    <div class="card">
-      <h2>Audit Log</h2>
-      <table id="audit-table"><thead><tr><th>Time</th><th>Action</th><th>Target</th><th>New Value</th></tr></thead><tbody></tbody></table>
-    </div>
+<section id="t-players">
+  <div class="card">
+    <h2>Accounts</h2>
+    <div class="row"><input id="new-name" value="Trainer" /><button class="b" onclick="createAccount()">Create</button>
+      <button class="b alt" onclick="setActive(0)">Use client ID (auto)</button><span class="mute" id="active-label"></span></div>
+    <div class="tbl"><table id="acc"><thead><tr><th></th><th>Viewer</th><th>Name</th><th>Gold</th><th>Carats</th><th>TP</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="mute">Gold sets the coin balance <i>and</i> any master item named money/お金/ゴールド. Re-log in game (back to title) to see changes.</div>
   </div>
+  <div class="card">
+    <h2>Item giver</h2>
+    <div class="row"><span class="mute">To viewer</span><select id="g-viewer"></select></div>
+    <div class="row"><input class="grow" id="item-q" placeholder="Search item by name or id…" oninput="debounce(loadItems)" />
+      <select class="grow" id="item-sel" size="1"></select></div>
+    <div class="row"><input class="num" id="item-amt" type="number" value="999" />
+      <button class="b" onclick="giveItem('set')">Set to amount</button><button class="b alt" onclick="giveItem('add')">Add amount</button></div>
+  </div>
+  <div class="card">
+    <h2>Card giver</h2>
+    <div class="row"><select id="card-kind" onchange="loadCards()"><option value="chara">Trainee</option><option value="support">Support card</option></select>
+      <input class="grow" id="card-q" placeholder="Search name or id…" oninput="debounce(loadCards)" />
+      <select class="grow" id="card-sel"></select><button class="b" onclick="giveCard()">Grant</button></div>
+    <div class="mute">Support-card grant uses the Gacha slots path; this grants trainees directly.</div>
+  </div>
+</section>
 
-  <script>
-    async function load() {
-      const res = await fetch('/admin/api/overview');
-      const data = await res.json();
-      const m = data.master_summary;
-      document.getElementById('master-status').textContent =
-        `master.mdb: ${m.master_mdb_present} | meta_decrypted.sqlite: ${m.meta_sqlite_present} | counts: ${JSON.stringify(m.counts)}`;
+<section id="t-gacha">
+  <div class="card">
+    <h2>Gacha slots (pull 1–10)</h2>
+    <div class="mute">Type a card id, support card id, or character id (or search by name). 0 = normal random. A 10-pull uses slots 1–10; a single pull uses slot 1.</div>
+    <div class="row"><label><input type="checkbox" id="slot-all" /> Change all: every pull gives the slot 1 card</label>
+      <input id="fill-q" placeholder="Search name to fill…" oninput="debounce(fillList)" class="grow" />
+      <button class="b alt" onclick="fillAll()">Copy slot 1 → all</button></div>
+    <datalist id="card-list"></datalist>
+    <div class="slots" id="slots"></div>
+    <div class="row"><button class="b" onclick="saveSlots()">Save slots</button><button class="b alt" onclick="clearSlots()">Clear all</button><span id="slot-msg" class="mute"></span></div>
+  </div>
+</section>
 
-      const bSel = document.getElementById('banner-select');
-      bSel.innerHTML = '<option value="0">Default (0)</option>';
-      for (const b of data.banners || []) {
-        const opt = document.createElement('option');
-        opt.value = b.id;
-        opt.textContent = `[${b.id}] ${b.name}`;
-        if (Number(data.active_banner_id) === Number(b.id)) opt.selected = true;
-        bSel.appendChild(opt);
-      }
+<section id="t-live">
+  <div class="card">
+    <h2>Concert swapper</h2>
+    <div class="mute">Open a concert in game. Characters/voices requested on stage show up below (updates live). Click one, choose the replacement, add the rule.
+      Rules replace assets as they are requested; use “Apply to disk” for bundles already cached on your PC.</div>
+    <div class="row"><b>On stage now:</b><span id="seen"></span></div>
+    <div class="row">
+      <input class="grow" id="sw-from" list="chara-list" placeholder="Replace id (from)" />
+      <span>→</span>
+      <input class="grow" id="sw-to" list="chara-list" placeholder="With id (to)" />
+      <button class="b" onclick="addSwap()">Add rule</button>
+    </div>
+    <datalist id="chara-list"></datalist>
+    <table id="swaps"><thead><tr><th>Replace</th><th>With</th><th></th></tr></thead><tbody></tbody></table>
+    <div class="row"><button class="b alt" onclick="applyDisk()">Apply to disk (Persistent/dat)</button><span id="disk-msg" class="mute"></span></div>
+  </div>
+</section>
 
-      const eSel = document.getElementById('event-select');
-      eSel.innerHTML = '<option value="0">None (0)</option>';
-      for (const ev of data.events || []) {
-        const opt = document.createElement('option');
-        opt.value = ev.id;
-        opt.textContent = `[${ev.id}] ${ev.name}`;
-        if (Number(data.active_event_id) === Number(ev.id)) opt.selected = true;
-        eSel.appendChild(opt);
-      }
+<section id="t-assets">
+  <div class="card">
+    <h2>Asset browser &amp; swapper</h2>
+    <div class="row"><select id="asset-cat" onchange="searchAssets()"><option value="all">All</option><option value="audio">Audio</option><option value="model">3D models</option><option value="texture">Textures</option></select>
+      <input class="grow" id="asset-q" placeholder="Search title, path, id or hash" onkeydown="if(event.key==='Enter')searchAssets()" /><button class="b" onclick="searchAssets()">Search</button></div>
+    <div class="row"><b id="sel-label" class="path">None selected</b><input type="hidden" id="sel-hash" />
+      <input type="file" id="swap-file" /><label class="mute"><input type="checkbox" id="apply-disk" checked /> Apply to Persistent/dat</label>
+      <button class="b" onclick="swapSelected()">Upload &amp; swap</button><span id="swap-msg" class="mute"></span></div>
+    <div class="tbl"><table id="assets"><thead><tr><th></th><th>Title</th><th>Path</th><th>Status</th></tr></thead><tbody></tbody></table></div>
+  </div>
+</section>
 
-      const vBody = document.querySelector('#vars-table tbody');
-      vBody.innerHTML = '';
-      for (const v of data.variables) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${v.key}<div class="muted">${v.description}</div></td>
-          <td><input id="var-${v.key}" value="${v.current_value}" size="8"/></td>
-          <td class="muted">${v.min_value ?? ''}..${v.max_value ?? ''}</td>
-          <td><button onclick="saveVar('${v.key}')">Save</button></td>`;
-        vBody.appendChild(tr);
-      }
+<section id="t-endpoints">
+  <div class="card">
+    <h2>Endpoint wiring</h2>
+    <div class="mute">Every API call the server has no handler for is listed here when the game makes it (menu stalls/crashes usually mean one of these returned an empty reply). Paste a JSON response for it and it is live immediately — no restart. Send me the list and I’ll hard-wire them.</div>
+    <div id="eps"></div>
+  </div>
+</section>
 
-      document.getElementById('active-account-label').textContent =
-        data.active_viewer_id > 0 ? `Active override: ${data.active_viewer_id}` : 'Active: Client ID (Auto)';
-      const aBody = document.querySelector('#acc-table tbody');
-      aBody.innerHTML = '';
-      for (const a of data.accounts) {
-        const isActive = Number(data.active_viewer_id) === Number(a.viewer_id);
-        const tr = document.createElement('tr');
-        if (isActive) tr.className = 'selected-row';
-        tr.innerHTML = `<td>${isActive ? '<b style="color:#4ade80">ACTIVE</b>' : `<button onclick="setActiveAccount(${a.viewer_id})">Play As</button>`}</td>
-          <td>${a.viewer_id}</td><td>${a.name}</td>
-          <td><input id="co-${a.viewer_id}" value="${a.coin}" size="10"/></td>
-          <td><input id="fc-${a.viewer_id}" value="${a.fcoin}" size="10"/></td>
-          <td><input id="tp-${a.viewer_id}" value="${a.tp}" size="4"/></td>
-          <td><button onclick="saveAcc(${a.viewer_id})">Save</button></td>`;
-        aBody.appendChild(tr);
-      }
+<section id="t-system">
+  <div class="card"><h2>Banner &amp; event</h2>
+    <div class="row"><span class="mute">Gacha banner</span><select id="banner-select" class="grow"></select><button class="b" onclick="setVarSel('gacha.active_banner_id','banner-select')">Set</button></div>
+    <div class="row"><span class="mute">Story event</span><select id="event-select" class="grow"></select><button class="b" onclick="setVarSel('event.active_story_event_id','event-select')">Set</button></div></div>
+  <div class="card"><h2>Game variables</h2><div class="tbl"><table id="vars"><thead><tr><th>Key</th><th>Value</th><th>Range</th><th></th></tr></thead><tbody></tbody></table></div></div>
+  <div class="card"><h2>Backups</h2><div class="row"><button class="b" onclick="api('POST','/admin/api/backups').then(load)">Create backup</button></div><div id="backups"></div></div>
+  <div class="card"><h2>Audit log</h2><div class="tbl"><table id="audit"><tbody></tbody></table></div></div>
+</section>
+</main>
+<div id="toast"></div>
 
-      const gv = document.getElementById('grant-vid');
-      if (!gv.value) gv.value = data.active_viewer_id || (data.accounts[0] || {}).viewer_id || '';
+<script>
+const $ = id => document.getElementById(id);
+const TABS = [['players','Players'],['gacha','Gacha'],['live','Concert swap'],['assets','Assets'],['endpoints','Endpoints'],['system','System']];
+let DATA = null, timer = null, dtimer = null;
 
-      const bList = document.getElementById('backup-list');
-      bList.innerHTML = '';
-      for (const b of data.backups) {
-        const li = document.createElement('li');
-        li.innerHTML = `${b} <button onclick="restoreBackup('${b}')">Restore</button>`;
-        bList.appendChild(li);
-      }
+function toast(msg, bad) { const t=$('toast'); t.textContent=msg; t.style.borderColor=bad?'var(--bad)':'var(--ok)'; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', 4000); }
+function debounce(fn) { clearTimeout(dtimer); dtimer=setTimeout(fn, 250); }
+async function api(method, url, body) {
+  try {
+    const r = await fetch(url, {method, headers: body ? {'Content-Type':'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+    const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch(e) {}
+    if (!r.ok) { toast((j && j.detail) || txt || r.status, true); return null; }
+    return j;
+  } catch (e) { toast('Request failed: ' + e, true); return null; }
+}
+function el(tag, props, ...kids) { const e=document.createElement(tag); Object.assign(e, props||{}); kids.forEach(k=>e.append(k)); return e; }
+function fill(select, rows, val, label) { select.replaceChildren(...rows.map(r=>el('option',{value:val(r),textContent:label(r)}))); }
 
-      const auBody = document.querySelector('#audit-table tbody');
-      auBody.innerHTML = '';
-      for (const l of data.audit_log) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td class="muted">${l.created_at}</td><td>${l.action}</td><td>${l.target_key}</td><td>${l.new_value ?? ''}</td>`;
-        auBody.appendChild(tr);
-      }
-    }
+function show(name) {
+  TABS.forEach(([k]) => { $('t-'+k).classList.toggle('on', k===name); });
+  [...$('tabs').children].forEach((b,i)=>b.classList.toggle('on', TABS[i][0]===name));
+  localStorage.setItem('tab', name); clearInterval(timer);
+  if (name==='live') { loadLive(); timer=setInterval(loadLive, 3000); }
+  if (name==='gacha') loadSlots();
+  if (name==='endpoints') { loadEps(); timer=setInterval(loadEps, 5000); }
+  if (name==='assets' && !$('assets').tBodies[0].rows.length) searchAssets();
+  if (name==='players') { loadItems(); loadCards(); }
+}
+TABS.forEach(([k,l]) => $('tabs').append(el('button',{textContent:l,onclick:()=>show(k)})));
 
-    async function saveVar(key) {
-      const val = document.getElementById(`var-${key}`).value;
-      const r = await fetch(`/admin/api/variables/${encodeURIComponent(key)}`, {
-        method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: val})
-      });
-      if (!r.ok) alert(await r.text());
-      await load();
-    }
+/* ---------- overview / players ---------- */
+async function load() {
+  const d = await api('GET','/admin/api/overview'); if (!d) return; DATA = d;
+  const m = d.master_summary;
+  $('status').textContent = `master.mdb ${m.master_mdb_present?'✓':'✗'} · meta ${m.meta_sqlite_present?'✓':'✗'}`;
+  $('active-label').textContent = d.active_viewer_id>0 ? `Playing as ${d.active_viewer_id}` : 'Playing as client ID (auto)';
+  const tb = $('acc').tBodies[0]; tb.replaceChildren();
+  for (const a of d.accounts) {
+    const on = Number(d.active_viewer_id)===Number(a.viewer_id);
+    const gi = el('input',{className:'num',value:a.coin}), ci = el('input',{className:'num',value:a.fcoin}), ti = el('input',{value:a.tp,style:'width:70px'});
+    tb.append(el('tr',{className:on?'on':''},
+      el('td',{},on?el('b',{className:'ok',textContent:'ACTIVE'}):el('button',{className:'b alt',textContent:'Play as',onclick:()=>setActive(a.viewer_id)})),
+      el('td',{textContent:a.viewer_id}), el('td',{textContent:a.name}), el('td',{},gi), el('td',{},ci), el('td',{},ti),
+      el('td',{},el('button',{className:'b',textContent:'Save',onclick:()=>saveAcc(a.viewer_id,gi.value,ci.value,ti.value)}))));
+  }
+  const gv = $('g-viewer'), prev = gv.value;
+  fill(gv, d.accounts, a=>a.viewer_id, a=>`${a.viewer_id} — ${a.name}`);
+  gv.value = prev || (d.active_viewer_id>0 ? d.active_viewer_id : (d.accounts.at(-1)||{}).viewer_id);
+  fill($('banner-select'), [{id:0,name:'Default'},...d.banners], b=>b.id, b=>`[${b.id}] ${b.name}`); $('banner-select').value=d.active_banner_id;
+  fill($('event-select'), [{id:0,name:'None'},...d.events], b=>b.id, b=>`[${b.id}] ${b.name}`); $('event-select').value=d.active_event_id;
+  const vb = $('vars').tBodies[0]; vb.replaceChildren();
+  for (const v of d.variables) { const i = el('input',{value:v.current_value});
+    vb.append(el('tr',{},el('td',{},v.key,el('div',{className:'mute',textContent:v.description||''})),el('td',{},i),
+      el('td',{className:'mute',textContent:`${v.min_value??''}..${v.max_value??''}`}),
+      el('td',{},el('button',{className:'b',textContent:'Save',onclick:async()=>{ if(await api('PUT','/admin/api/variables/'+encodeURIComponent(v.key),{value:i.value})) toast('Saved'); }})))); }
+  $('backups').replaceChildren(...d.backups.map(b=>el('div',{className:'row'},b,el('button',{className:'b alt',textContent:'Restore',onclick:async()=>{ if(confirm('Restore '+b+'?')) { await api('POST','/admin/api/backups/restore',{filename:b}); load(); } }}))));
+  $('audit').tBodies[0].replaceChildren(...d.audit_log.map(l=>el('tr',{},el('td',{className:'mute',textContent:l.created_at}),el('td',{textContent:l.action}),el('td',{textContent:l.target_key}),el('td',{textContent:l.new_value??''}))));
+}
+async function setActive(id){ await api('PUT','/admin/api/accounts/active/'+id); load(); }
+async function createAccount(){ await api('POST','/admin/api/accounts?name='+encodeURIComponent($('new-name').value)); load(); }
+async function saveAcc(id, gold, carats, tp) {
+  const a = await api('POST',`/admin/api/accounts/${id}/gold`,{amount:Number(gold)});
+  const b = await api('PUT',`/admin/api/accounts/${id}/currency`,{fcoin:Number(carats),tp:Number(tp)});
+  if (a && b) toast('Saved — go back to title in game to refresh'); load();
+}
+async function setVarSel(key, sel){ if(await api('PUT','/admin/api/variables/'+key,{value:$(sel).value})) toast('Saved'); }
 
-    async function setBanner() {
-      const val = document.getElementById('banner-select').value;
-      await fetch('/admin/api/variables/gacha.active_banner_id', {
-        method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: val})
-      });
-      await load();
-    }
+async function loadItems() { const r = await api('GET','/admin/api/items?limit=120&q='+encodeURIComponent($('item-q').value)); if(r) fill($('item-sel'), r.items, i=>i.id, i=>`${i.name}  (#${i.id})`); }
+async function giveItem(mode) {
+  const vid=$('g-viewer').value, id=Number($('item-sel').value); if(!vid||!id) return toast('Pick a viewer and an item', true);
+  const r = await api('POST',`/admin/api/accounts/${vid}/items`,{item_id:id,amount:Number($('item-amt').value),mode}); if(r) toast(`Item ${id} is now ${r.number}`);
+}
+async function loadCards() { const r = await api('GET',`/admin/api/cards?kind=${$('card-kind').value}&q=`+encodeURIComponent($('card-q').value)); if(r) fill($('card-sel'), r.cards, c=>c.id, c=>`${c.name}  (#${c.id}, ★${c.rarity})`); }
+async function giveCard() {
+  const vid=$('g-viewer').value, id=Number($('card-sel').value); if(!vid||!id) return toast('Pick a viewer and a card', true);
+  if ($('card-kind').value==='support') return toast('Use Gacha slots for support cards', true);
+  if (await api('POST',`/admin/api/accounts/${vid}/cards`,{card_id:id})) toast('Granted');
+}
 
-    async function setEvent() {
-      const val = document.getElementById('event-select').value;
-      await fetch('/admin/api/variables/event.active_story_event_id', {
-        method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({value: val})
-      });
-      await load();
-    }
+/* ---------- gacha ---------- */
+let slotInputs = [];
+function buildSlots() {
+  const g = $('slots'); g.replaceChildren(); slotInputs = [];
+  for (let i=1;i<=10;i++) { const inp = el('input',{type:'text',placeholder:'0 = random',setAttribute:undefined}); inp.setAttribute('list','card-list'); slotInputs.push(inp);
+    const lab = el('div',{className:'mute',id:'slot-n'+i}); g.append(el('div',{className:'slot'},el('b',{textContent:'Pull '+i}),inp,lab)); }
+}
+async function fillList() {
+  const q = $('fill-q').value; const [a,b] = await Promise.all([api('GET','/admin/api/cards?kind=chara&q='+encodeURIComponent(q)), api('GET','/admin/api/cards?kind=support&q='+encodeURIComponent(q))]);
+  const rows = [...((a||{}).cards||[]), ...((b||{}).cards||[])];
+  $('card-list').replaceChildren(...rows.map(c=>el('option',{value:c.id,label:c.name})));
+}
+async function loadSlots() {
+  if (!slotInputs.length) buildSlots(); fillList();
+  const r = await api('GET','/admin/api/gacha/slots'); if(!r) return;
+  r.slots.forEach((v,i)=>{ slotInputs[i].value = v||''; const t=r.resolved[i]; $('slot-n'+(i+1)).textContent = t ? `${t.card_type===1?'Trainee':'Support'} #${t.card_id}` : ''; });
+  $('slot-all').checked = r.change_all;
+}
+async function saveSlots() {
+  const r = await api('PUT','/admin/api/gacha/slots',{slots:slotInputs.map(i=>Number(i.value)||0),change_all:$('slot-all').checked});
+  if (r) { toast('Gacha slots saved'); loadSlots(); }
+}
+function fillAll(){ const v=slotInputs[0].value; slotInputs.forEach(i=>i.value=v); }
+function clearSlots(){ slotInputs.forEach(i=>i.value=''); $('slot-all').checked=false; }
 
-    async function setActiveAccount(id) {
-      await fetch(`/admin/api/accounts/active/${id}`, {method: 'PUT'});
-      await load();
-    }
+/* ---------- live swap ---------- */
+async function loadLive() {
+  const r = await api('GET','/admin/api/live'); if(!r) return;
+  const dl = $('chara-list'); if (dl.children.length !== Object.keys(r.names).length) dl.replaceChildren(...Object.entries(r.names).map(([id,n])=>el('option',{value:id,label:n})));
+  $('seen').replaceChildren(...(r.seen.length ? r.seen.map(s=>el('span',{className:'chip',title:s.asset,textContent:`${s.id} ${s.name}`,onclick:()=>{ $('sw-from').value=s.id; }})) : [el('span',{className:'mute',textContent:'nothing yet — open a concert'})]));
+  $('swaps').tBodies[0].replaceChildren(...r.swaps.map(s=>el('tr',{},el('td',{textContent:`${s.from_id} ${r.names[s.from_id]||''}`}),el('td',{textContent:`${s.to_id} ${r.names[s.to_id]||''}`}),
+    el('td',{},el('button',{className:'b del',textContent:'Remove',onclick:async()=>{ await api('DELETE','/admin/api/live/swaps/'+s.from_id); loadLive(); }})))));
+}
+async function addSwap() {
+  const f=Number($('sw-from').value), t=Number($('sw-to').value); if(!f||!t) return toast('Fill both ids', true);
+  if (await api('PUT','/admin/api/live/swaps',{from_id:f,to_id:t})) { toast('Rule added'); loadLive(); }
+}
+async function applyDisk() { $('disk-msg').textContent='working…'; const r = await api('POST','/admin/api/live/apply-disk');
+  $('disk-msg').textContent = r ? `applied ${r.applied}, replacement not downloaded: ${r.counterpart_not_downloaded}${r.errors.length?' — errors: '+r.errors[0]:''}` : ''; }
 
-    async function createAccount() {
-      const name = document.getElementById('new-name').value;
-      await fetch(`/admin/api/accounts?name=${encodeURIComponent(name)}`, {method: 'POST'});
-      await load();
-    }
+/* ---------- assets ---------- */
+async function searchAssets() {
+  const r = await api('GET',`/admin/api/assets/search?q=${encodeURIComponent($('asset-q').value)}&category=${$('asset-cat').value}&limit=30`); if(!r) return;
+  $('assets').tBodies[0].replaceChildren(...r.items.map(it=>el('tr',{},
+    el('td',{},el('button',{className:'b alt',textContent:'Select',onclick:()=>{ $('sel-hash').value=it.hash; $('sel-label').textContent=it.name; }})),
+    el('td',{textContent:it.game_title||'-'}), el('td',{className:'path',textContent:it.name}),
+    el('td',{},it.swapped?el('button',{className:'b del',textContent:'Restore',onclick:async()=>{ await api('POST','/admin/api/assets/restore/'+it.hash); searchAssets(); }}):'Original'))));
+}
+async function swapSelected() {
+  const h=$('sel-hash').value, f=$('swap-file').files[0]; if(!h||!f) return toast('Select an asset and a file', true);
+  const fd=new FormData(); fd.append('asset_target',h); fd.append('apply_to_disk',$('apply-disk').checked); fd.append('file',f);
+  try { const r=await fetch('/admin/api/assets/swap',{method:'POST',body:fd}); toast(r.ok?'Swapped':'Swap failed: '+await r.text(), !r.ok); searchAssets(); } catch(e){ toast(''+e,true); }
+}
 
-    // server caps at int32; clamp here so huge input (1e38) is not sent as a float and 422'd
-    const num = (el, max = 2000000000) => Math.min(max, Math.max(0, parseInt(el.value, 10) || 0));
+/* ---------- endpoints ---------- */
+async function loadEps() {
+  if (document.activeElement && document.activeElement.tagName==='TEXTAREA') return;
+  const r = await api('GET','/admin/api/endpoints'); if(!r) return;
+  $('eps').replaceChildren(...(r.endpoints.length ? r.endpoints.map(e=>{ const ta=el('textarea',{value:e.override||'{}'});
+    return el('div',{className:'card'},el('div',{},el('b',{className:'path',textContent:e.endpoint}),el('span',{className:'mute',textContent:`  ×${e.hits} · request keys: ${e.last_keys||'-'}`})),ta,
+      el('div',{className:'row'},el('button',{className:'b',textContent:'Wire it',onclick:async()=>{ if(await api('PUT','/admin/api/endpoints',{endpoint:e.endpoint,response_json:ta.value})) toast('Live now'); }}),
+        el('button',{className:'b del',textContent:'Remove override',onclick:async()=>{ await api('DELETE','/admin/api/endpoints/'+e.endpoint); loadEps(); }}))); })
+    : [el('div',{className:'mute',textContent:'No unhandled calls yet. Browse the game menus and they appear here.'})]));
+}
 
-    async function put(url, body) {
-      const r = await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      if (!r.ok) alert(await r.text());
-      await load();
-    }
-
-    function saveAcc(id) {
-      put(`/admin/api/accounts/${id}/currency`, {
-        coin: num(document.getElementById(`co-${id}`)),
-        fcoin: num(document.getElementById(`fc-${id}`)),
-        tp: num(document.getElementById(`tp-${id}`), 9999),
-      });
-    }
-
-    function setItem() {
-      const vid = document.getElementById('grant-vid').value.trim();
-      put(`/admin/api/accounts/${vid}/items`, {
-        item_id: parseInt(document.getElementById('grant-item').value, 10),
-        number: num(document.getElementById('grant-num')),
-      });
-    }
-
-    async function grantCard() {
-      const vid = document.getElementById('grant-vid').value.trim();
-      const r = await fetch(`/admin/api/accounts/${vid}/cards`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({card_id: parseInt(document.getElementById('grant-card').value, 10)})
-      });
-      if (!r.ok) alert(await r.text());
-      await load();
-    }
-
-    function selectAsset(hash, name, title, rowEl) {
-      document.getElementById('selected-hash').value = hash;
-      document.getElementById('selected-label').textContent = `${title ? title + ' — ' : ''}${name} (${hash})`;
-      document.getElementById('swap-status').textContent = '';
-      document.querySelectorAll('#asset-table tbody tr').forEach(r => r.classList.remove('selected-row'));
-      if (rowEl) rowEl.classList.add('selected-row');
-    }
-
-    async function searchAssets() {
-      const q = document.getElementById('asset-q').value;
-      const cat = document.getElementById('asset-cat').value;
-      const r = await fetch(`/admin/api/assets/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&limit=25`);
-      const data = await r.json();
-      const tbody = document.querySelector('#asset-table tbody');
-      tbody.innerHTML = '';
-      const activeHash = document.getElementById('selected-hash').value;
-      for (const item of data.items) {
-        const tr = document.createElement('tr');
-        tr.className = 'selectable' + (item.hash === activeHash ? ' selected-row' : '');
-        tr.onclick = () => selectAsset(item.hash, item.name, item.game_title || '', tr);
-        const status = item.swapped ? `<b style="color:#4ade80">SWAPPED</b><br><button onclick="event.stopPropagation(); restoreAsset('${item.hash}')">Restore</button>` : '<span class="muted">Original</span>';
-        tr.innerHTML = `<td><button type="button">Select</button><br><button type="button" onclick="event.stopPropagation(); setSource('${item.hash}', this.dataset.n)" data-n="${item.name}">As source</button></td>
-          <td>${item.game_title || '<span class="muted">-</span>'}</td>
-          <td><code>${item.name}</code><div class="muted">${item.hash} (${item.size_bytes} B)</div></td>
-          <td>${status}</td>`;
-        tbody.appendChild(tr);
-      }
-    }
-
-    function setSource(hash, name) {
-      document.getElementById('source-hash').value = hash;
-      document.getElementById('source-label').textContent = `${name} (${hash})`;
-    }
-
-    async function swapSelected() {
-      const hash = document.getElementById('selected-hash').value;
-      const inp = document.getElementById('swap-file');
-      const statusEl = document.getElementById('swap-status');
-      if (!hash) { statusEl.textContent = 'Select a game object from the table first.'; return; }
-      const src = document.getElementById('source-hash').value;
-      if (!inp.files.length && !src) { statusEl.textContent = 'Choose a file, or pick a game asset "As source".'; return; }
-      const fd = new FormData();
-      fd.append('asset_target', hash);
-      fd.append('apply_to_disk', document.getElementById('apply-disk').checked ? 'true' : 'false');
-      if (inp.files.length) fd.append('file', inp.files[0]); else fd.append('source_asset', src);
-      statusEl.textContent = 'Uploading & swapping...';
-      const r = await fetch('/admin/api/assets/swap', {method: 'POST', body: fd});
-      if (!r.ok) {
-        statusEl.textContent = 'Error: ' + await r.text();
-        return;
-      }
-      const res = await r.json();
-      statusEl.textContent = `Swapped ${res.asset_name} (applied_to_disk=${res.applied_to_disk}).`;
-      await searchAssets();
-      await load();
-    }
-
-    async function restoreAsset(hash) {
-      const r = await fetch(`/admin/api/assets/restore/${encodeURIComponent(hash)}`, {method: 'POST'});
-      if (!r.ok) alert(await r.text());
-      await searchAssets();
-      await load();
-    }
-
-    async function createBackup() {
-      await fetch('/admin/api/backups', {method: 'POST'});
-      await load();
-    }
-
-    async function restoreBackup(filename) {
-      await fetch('/admin/api/backups/restore', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({filename})
-      });
-      await load();
-    }
-
-    load();
-    searchAssets();
-  </script>
+show(localStorage.getItem('tab') || 'players'); load(); loadItems(); loadCards();
+</script>
 </body>
 </html>

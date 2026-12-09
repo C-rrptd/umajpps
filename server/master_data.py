@@ -68,21 +68,6 @@ class MasterDataStore:
         finally:
             conn.close()
 
-    def list_active_gacha_ids(self, now_ts: int) -> list[int]:
-        conn = self._connect_ro(self.master_mdb_path)
-        if conn is None:
-            return []
-        try:
-            rows = conn.execute(
-                "SELECT id FROM gacha_data WHERE start_date <= ? AND end_date >= ? ORDER BY disp_order, id",
-                (now_ts, now_ts),
-            ).fetchall()
-            return [int(r[0]) for r in rows]
-        except sqlite3.Error:
-            return []
-        finally:
-            conn.close()
-
     def get_gacha_pool(self, gacha_id: int) -> list[dict[str, Any]]:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:
@@ -281,3 +266,94 @@ class MasterDataStore:
             return results
         finally:
             conn.close()
+
+    # ---- admin helpers -------------------------------------------------
+    def _names(self, category: int) -> dict[int, str]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return {}
+        try:
+            return {int(r[0]): r[1] for r in conn.execute("SELECT [index], text FROM text_data WHERE category = ?", (category,))}
+        except sqlite3.Error:
+            return {}
+        finally:
+            conn.close()
+
+    def list_items(self, q: str = "", limit: int = 80) -> list[dict[str, Any]]:
+        """Items with in-game names (text_data category 23 = item name)."""
+        names = self._names(23)
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return [{"id": i, "name": n} for i, n in list(names.items())[:limit]]
+        try:
+            ids = [int(r[0]) for r in conn.execute("SELECT id FROM item_data ORDER BY id")]
+        except sqlite3.Error:
+            ids = sorted(names)
+        finally:
+            conn.close()
+        ql = q.strip().lower()
+        out = []
+        for i in ids:
+            n = names.get(i, "")
+            if ql and ql not in n.lower() and ql not in str(i):
+                continue
+            out.append({"id": i, "name": n or f"item {i}"})
+            if len(out) >= limit:
+                break
+        return out
+
+    def find_money_item_ids(self) -> list[int]:
+        keys = ("お金", "ゴールド", "Money", "money", "Gold")
+        return [i for i, n in self._names(23).items() if any(k in n for k in keys)]
+
+    def search_cards(self, q: str = "", kind: str = "chara", limit: int = 60) -> list[dict[str, Any]]:
+        charas = self._names(6)
+        card_names = self._names(4)
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            if kind == "support":
+                rows = conn.execute("SELECT id, chara_id, rarity FROM support_card_data ORDER BY id").fetchall()
+            else:
+                rows = conn.execute("SELECT id, chara_id, default_rarity AS rarity FROM card_data ORDER BY id").fetchall()
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+        ql = q.strip().lower()
+        out = []
+        for r in rows:
+            cn = charas.get(int(r["chara_id"]), "")
+            title = card_names.get(int(r["id"]), "") if kind != "support" else ""
+            label = f"{title} {cn}".strip() or f"chara {r['chara_id']}"
+            if ql and ql not in label.lower() and ql not in str(r["id"]) and ql not in str(r["chara_id"]):
+                continue
+            out.append({"id": int(r["id"]), "chara_id": int(r["chara_id"]), "rarity": int(r["rarity"]), "name": label})
+            if len(out) >= limit:
+                break
+        return out
+
+    def list_charas(self) -> list[dict[str, Any]]:
+        return [{"id": i, "name": n} for i, n in sorted(self._names(6).items())]
+
+    def resolve_gacha_target(self, target_id: int) -> dict[str, Any] | None:
+        """Accept a trainee card id, support card id, or a chara id (-> that chara's first trainee card)."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return {"card_type": 1, "card_id": target_id, "rarity": 3}
+        try:
+            r = conn.execute("SELECT id, default_rarity FROM card_data WHERE id = ?", (target_id,)).fetchone()
+            if r:
+                return {"card_type": 1, "card_id": int(r[0]), "rarity": int(r[1])}
+            r = conn.execute("SELECT id, rarity FROM support_card_data WHERE id = ?", (target_id,)).fetchone()
+            if r:
+                return {"card_type": 2, "card_id": int(r[0]), "rarity": int(r[1])}
+            r = conn.execute("SELECT id, default_rarity FROM card_data WHERE chara_id = ? ORDER BY id LIMIT 1", (target_id,)).fetchone()
+            if r:
+                return {"card_type": 1, "card_id": int(r[0]), "rarity": int(r[1])}
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
+        return None

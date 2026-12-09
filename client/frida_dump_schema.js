@@ -1,6 +1,6 @@
 /**
  * Dumps the msgpack response schema from the running client via GameAssembly.dll's il2cpp_* exports.
- * Seeds: every class whose full name contains "Response". Then follows field types (skipping System and UnityEngine types).
+ * Seeds: every class whose full name contains "Response", plus Gallop.*Request classes (what the client sends). Then follows field types (skipping System and UnityEngine types).
  * Sends {fullName: [[fieldName, fieldTypeName], ...]} to client/dump_schema.py in chunks.
  */
 "use strict";
@@ -79,8 +79,8 @@ function run() {
     send({ t: "log", m: "classes indexed: " + byName.size });
 
     const queue = [];
-    for (const name of byName.keys()) if (name.indexOf("Response") >= 0) queue.push(name);
-    send({ t: "log", m: "response seeds: " + queue.length });
+    for (const name of byName.keys()) if (name.indexOf("Response") >= 0 || (name.indexOf("Request") >= 0 && name.startsWith("Gallop."))) queue.push(name);
+    send({ t: "log", m: "response/request seeds: " + queue.length });
 
     const seen = new Set(queue);
     const out = {};

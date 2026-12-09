@@ -16,6 +16,9 @@ if (-not (Test-Path $PyExe)) { throw "Python venv not found at $PyExe" }
 Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
 
+# 1b. Proxy missing/empty asset bundles from the real CDN (the server reads this env var)
+if (-not $env:UMAPS_CDN_VERSION) { $env:UMAPS_CDN_VERSION = "10021450" }
+
 # 2. Start private server in background
 Write-Host "[umaps] Starting private server on http://127.0.0.1:8000 ..."
 $ServerProc = Start-Process -FilePath $PyExe -ArgumentList "-m", "server" -WorkingDirectory $Root -PassThru

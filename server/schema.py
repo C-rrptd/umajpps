@@ -49,9 +49,9 @@ def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | 
     # the client names some classes Load where the URL says index (gacha/index -> GachaLoadResponse)
     names = [pas]
     if pas.endswith("Index"):
-        names.append(pas[:-5] + "Load")
+        names += [pas[:-5] + "Load", pas[:-5]]  # gacha/index -> GachaLoad, read_info/index -> ReadInfo
     elif pas.endswith("Load"):
-        names.append(pas[:-4] + "Index")
+        names += [pas[:-4] + "Index", pas[:-4]]
     for nm in names:
         outer = f"Gallop.{nm}Response"
         for n, t in schema.get(outer, []):

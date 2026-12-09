@@ -223,23 +223,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
         return _reply(vid, sid, snap, fmt)
 
+    def _full(endpoint: str, data: dict) -> dict:
+        """Fill every field the client expects (from data/response_schema.json) that a hand-written reply left out."""
+        return schema.merge(data, schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json"))
+
     @app.post("/umamusume/read_info/index")
     @app.post("/read_info/index")
     async def read_info_index(request: Request) -> Response:
         req, fmt = await _parse(request)
-        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), {"home_poster_data_array": []}, fmt)
+        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), _full("read_info/index", {"home_poster_data_array": []}), fmt)
 
     @app.post("/umamusume/present/index")
     @app.post("/present/index")
     async def present_index(request: Request) -> Response:
         req, fmt = await _parse(request)
-        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), {"present_array": [], "no_receive_count": 0}, fmt)
+        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), _full("present/index", {"present_array": [], "no_receive_count": 0}), fmt)
 
     @app.post("/umamusume/mission/index")
     @app.post("/mission/index")
     async def mission_index(request: Request) -> Response:
         req, fmt = await _parse(request)
-        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), {"mission_array": []}, fmt)
+        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), _full("mission/index", {"mission_array": []}), fmt)
 
     @app.post("/umamusume/gacha/load")
     @app.post("/gacha/load")

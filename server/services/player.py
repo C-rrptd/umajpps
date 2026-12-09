@@ -363,13 +363,21 @@ def grant_card(
 ) -> None:
     now = utc_now_iso()
     with db_session(db_path) as conn:
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at)
-            VALUES (?, ?, ?, 1, ?)
-            """,
-            (viewer_id, card_id, rarity, now),
-        )
+        # Trainee card ids are 6 digits (100101); support card ids are 5 digits (30013).
+        # A support id in user_cards makes the client hang on the loading screen.
+        if card_id < 100000:
+            conn.execute(
+                "INSERT OR IGNORE INTO user_support_cards (viewer_id, support_card_id, possess_time) VALUES (?, ?, ?)",
+                (viewer_id, card_id, now),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at)
+                VALUES (?, ?, ?, 1, ?)
+                """,
+                (viewer_id, card_id, rarity, now),
+            )
         conn.execute(
             """
             INSERT INTO config_audit_log (actor, action, target_key, old_value, new_value, created_at)

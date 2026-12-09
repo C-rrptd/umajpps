@@ -45,6 +45,8 @@ def register_extra(router: APIRouter) -> None:
 
     @router.post("/api/accounts/{viewer_id}/items")
     def grant_item(viewer_id: int, body: ItemBody, request: Request) -> dict[str, Any]:
+        if not request.app.state.master.has_id("item_data", body.item_id):
+            raise HTTPException(400, f"Unknown item id {body.item_id}: not in master item_data")
         try:
             return items.grant_item(S(request).db_path, viewer_id, body.item_id, body.amount, body.mode)
         except KeyError as exc:

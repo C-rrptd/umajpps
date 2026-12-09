@@ -117,6 +117,18 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def has_id(self, table: str, row_id: int) -> bool:
+        """True if master.mdb has `table`.id == row_id. No master file or table -> True (cannot judge). `table` is a code constant, never user input."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return True
+        try:
+            return conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (row_id,)).fetchone() is not None
+        except sqlite3.Error:
+            return True
+        finally:
+            conn.close()
+
     def valid_card_rarity(self, card_id: int, rarity: int) -> int:
         """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
         conn = self._connect_ro(self.master_mdb_path)

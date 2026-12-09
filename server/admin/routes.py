@@ -113,6 +113,9 @@ def build_admin_router() -> APIRouter:
 
     @router.post("/api/accounts/{viewer_id}/cards")
     def add_card(viewer_id: int, body: GrantCardBody, request: Request) -> dict[str, str]:
+        m = request.app.state.master
+        if not (m.has_id("card_data", body.card_id) or m.has_id("support_card_data", body.card_id)):
+            raise HTTPException(400, f"Unknown card id {body.card_id}: not in master card_data or support_card_data")
         player.grant_card(
             request.app.state.settings.db_path,
             viewer_id=viewer_id,

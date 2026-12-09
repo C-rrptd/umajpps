@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import msgpack
@@ -18,9 +19,10 @@ def _make_client(tmp_path: Path) -> TestClient:
         backup_dir=tmp_path / "backups",
         asset_override_dir=tmp_path / "overrides",
         asset_backup_dir=tmp_path / "asset_backups",
-        master_mdb_path=Path(
-            "C:/Program Files (x86)/Steam/steamapps/common/UmamusumePrettyDerby_Jpn/UmamusumePrettyDerby_Jpn_Data/Persistent/master/master.mdb"
-        ),
+        master_mdb_path=Path(os.getenv(
+            "UMAPS_MASTER_MDB_PATH",
+            "C:/Program Files (x86)/Steam/steamapps/common/UmamusumePrettyDerby_Jpn/UmamusumePrettyDerby_Jpn_Data/Persistent/master/master.mdb",
+        )),
         meta_sqlite_path=Path("C:/Users/C_rrptd/Desktop/hach/meta_decrypted.sqlite"),
         asset_dir=Path(
             "C:/Program Files (x86)/Steam/steamapps/common/UmamusumePrettyDerby_Jpn/UmamusumePrettyDerby_Jpn_Data/Persistent/dat"
@@ -299,3 +301,30 @@ def test_swap_from_game_asset_serves_live(tmp_path: Path) -> None:
         assert client.post("/admin/api/assets/swap", data={"asset_target": "AAORIG"}).status_code == 400
         client.post("/admin/api/assets/restore/AAORIG")
         assert client.get("/dl/x/AAORIG").content == b"original"
+
+
+def test_grant_support_card_goes_to_support_table(tmp_path: Path) -> None:
+    from server import db
+    from server.services import auth, player
+    from server.services.variables import seed_default_variables
+
+    dbp = tmp_path / "t.db"
+    db.init_db(dbp)
+    seed_default_variables(dbp)
+    vid = auth.signup(dbp, udid="u", name="T")["viewer_id"]
+    player.grant_card(dbp, vid, 30013)
+    with db.db_session(dbp) as c:
+        assert c.execute("SELECT COUNT(*) FROM user_cards WHERE card_id = 30013").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM user_support_cards WHERE support_card_id = 30013").fetchone()[0] == 1
+
+
+def test_admin_rejects_ids_missing_from_master(tmp_path: Path) -> None:
+    import pytest
+
+    with _make_client(tmp_path) as client:
+        if not client.get("/health").json()["master"]["master_mdb_present"]:
+            pytest.skip("master.mdb not available")
+        vid = client.post("/umamusume/tool/signup", json={"device_id": "u-2"}).json()["data_headers"]["viewer_id"]
+        assert client.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 999999999}).status_code == 400
+        assert client.post(f"/admin/api/accounts/{vid}/items", json={"item_id": 999999999, "amount": 1}).status_code == 400
+        assert client.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30013}).status_code == 200

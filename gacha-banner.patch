@@ -1,0 +1,15 @@
+diff --git a/server/main.py b/server/main.py
+index 2ecfc06..c725c6d 100644
+--- a/server/main.py
++++ b/server/main.py
+@@ -255,7 +255,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+         req, fmt = await _parse(request)
+         schema_path = cfg.db_path.parent / "response_schema.json"
+         active_banner = int(get_variable(cfg.db_path, "gacha.active_banner_id")) or 1
+-        ids = app.state.master.list_active_gacha_ids(int(time.time())) or [active_banner]
++        # Admin "Gacha banner" dropdown: a chosen banner is the only one listed, so the client only loads that banner's assets.
++        chosen = int(get_variable(cfg.db_path, "gacha.active_banner_id"))
++        ids = [chosen] if chosen > 0 else (app.state.master.list_active_gacha_ids(int(time.time())) or [active_banner])
+         base = schema.response_for("gacha/load", schema_path) or {}
+         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
+         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]

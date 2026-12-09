@@ -1,0 +1,283 @@
+"""Read-only accessor for local master.mdb and meta_decrypted.sqlite."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+
+class MasterDataStore:
+    def __init__(self, master_mdb_path: Path, meta_sqlite_path: Path) -> None:
+        self.master_mdb_path = master_mdb_path
+        self.meta_sqlite_path = meta_sqlite_path
+
+    def _connect_ro(self, path: Path) -> sqlite3.Connection | None:
+        if not path.exists():
+            return None
+        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def get_summary(self) -> dict[str, Any]:
+        summary: dict[str, Any] = {
+            "master_mdb_present": self.master_mdb_path.exists(),
+            "meta_sqlite_present": self.meta_sqlite_path.exists(),
+            "counts": {},
+        }
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is not None:
+            try:
+                for tbl in (
+                    "chara_data",
+                    "card_data",
+                    "support_card_data",
+                    "skill_data",
+                    "gacha_data",
+                ):
+                    summary["counts"][tbl] = conn.execute(
+                        f"SELECT COUNT(*) FROM {tbl}"
+                    ).fetchone()[0]
+            finally:
+                conn.close()
+        return summary
+
+    def list_cards(self, limit: int = 50) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return [{"id": 100101, "chara_id": 1001, "default_rarity": 3, "running_style": 1}]
+        try:
+            rows = conn.execute(
+                "SELECT id, chara_id, default_rarity, running_style FROM card_data ORDER BY id LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_support_cards(self, limit: int = 50) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return [{"id": 30001, "chara_id": 1001, "rarity": 3, "support_card_type": 1}]
+        try:
+            rows = conn.execute(
+                "SELECT id, chara_id, rarity, support_card_type FROM support_card_data ORDER BY id LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_active_gacha_ids(self, now_ts: int) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute(
+                "SELECT id FROM gacha_data WHERE start_date <= ? AND end_date >= ? ORDER BY disp_order, id",
+                (now_ts, now_ts),
+            ).fetchall()
+            return [int(r[0]) for r in rows]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
+    def get_gacha_pool(self, gacha_id: int) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return [
+                {"card_id": 100101, "card_type": 1, "rarity": 3, "odds": 30000},
+                {"card_id": 100201, "card_type": 1, "rarity": 2, "odds": 180000},
+                {"card_id": 100301, "card_type": 1, "rarity": 1, "odds": 790000},
+            ]
+        try:
+            rows = conn.execute(
+                "SELECT card_id, card_type, rarity, odds, is_pickup FROM gacha_available WHERE gacha_id = ? LIMIT 500",
+                (gacha_id,),
+            ).fetchall()
+            if not rows:
+                # Fallback to top cards if gacha_id isn't in gacha_available
+                cards = conn.execute(
+                    "SELECT id AS card_id, 1 AS card_type, default_rarity AS rarity, 1000 AS odds, 0 AS is_pickup FROM card_data LIMIT 30"
+                ).fetchall()
+                return [dict(r) for r in cards]
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_dress_ids(self) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [r[0] for r in conn.execute("SELECT id FROM dress_data ORDER BY id")]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
+    def valid_card_rarity(self, card_id: int, rarity: int) -> int:
+        """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return rarity
+        try:
+            rows = [r[0] for r in conn.execute("SELECT rarity FROM card_rarity_data WHERE card_id = ?", (card_id,))]
+        except sqlite3.Error:
+            return rarity
+        finally:
+            conn.close()
+        return rarity if not rows or rarity in rows else min(rows, key=lambda x: abs(x - rarity))
+
+    def lookup_asset(self, asset_name: str) -> dict[str, Any] | None:
+        conn = self._connect_ro(self.meta_sqlite_path)
+        if conn is None:
+            return None
+        try:
+            row = conn.execute(
+                "SELECT i, n, d, g, l, c, h, m, k, s FROM a WHERE n = ? OR h = ? LIMIT 1",
+                (asset_name, asset_name),
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+
+    def list_manifests(self, limit: int = 20) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.meta_sqlite_path)
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute("SELECT n, h FROM c LIMIT ?", (limit,)).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_gacha_banners(self, limit: int = 100) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return [{"id": 1, "name": "Default Banner", "card_type": 1, "start_date": 0, "end_date": 0}]
+        try:
+            rows = conn.execute(
+                """
+                SELECT g.id, g.card_type, g.start_date, g.end_date, COALESCE(t.text, 'Banner #' || g.id) AS name
+                FROM gacha_data g
+                LEFT JOIN text_data t ON t.category = 26 AND t.[index] = g.id
+                ORDER BY g.id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def list_story_events(self, limit: int = 100) -> list[dict[str, Any]]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            rows = conn.execute(
+                """
+                SELECT s.story_event_id AS id, s.start_date, s.end_date,
+                       COALESCE(t.text, 'Story Event #' || s.story_event_id) AS name
+                FROM story_event_data s
+                LEFT JOIN text_data t ON t.category = 189 AND t.[index] = s.story_event_id
+                ORDER BY s.story_event_id DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def _load_title_maps(self) -> tuple[dict[int, str], dict[int, str], set[str]]:
+        chara_names: dict[int, str] = {}
+        card_names: dict[int, str] = {}
+        cuesheets: set[str] = set()
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return chara_names, card_names, cuesheets
+        try:
+            for r in conn.execute(
+                "SELECT category, [index], text FROM text_data WHERE category IN (4, 6)"
+            ).fetchall():
+                if r["category"] == 6:
+                    chara_names[int(r["index"])] = r["text"]
+                elif r["category"] == 4:
+                    card_names[int(r["index"])] = r["text"]
+            for r in conn.execute("SELECT cue_sheet FROM audio_cuesheet").fetchall():
+                cuesheets.add(r["cue_sheet"])
+        finally:
+            conn.close()
+        return chara_names, card_names, cuesheets
+
+    def search_assets(
+        self,
+        query: str = "",
+        category: str = "all",
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        import re
+
+        conn = self._connect_ro(self.meta_sqlite_path)
+        if conn is None:
+            return []
+
+        where_parts = ["n NOT LIKE '//%'"]
+        params: list[Any] = []
+
+        if category == "audio":
+            where_parts.append("(m = 'sound' OR n LIKE '%.acb' OR n LIKE '%.awb')")
+        elif category == "model":
+            where_parts.append("(n LIKE '3d/%' OR m IN ('chara', '_3d_cutt', 'mob'))")
+        elif category == "texture":
+            where_parts.append("(n LIKE '%utx_%' OR n LIKE '%Texture%' OR n LIKE '%texture%')")
+
+        chara_names, card_names, cuesheets = self._load_title_maps()
+
+        if query.strip():
+            q_str = query.strip()
+            q_low = q_str.lower()
+            matching_ids = [
+                str(cid) for cid, title in chara_names.items() if q_low in title.lower()
+            ] + [
+                str(cid) for cid, title in card_names.items() if q_low in title.lower()
+            ]
+            or_clauses = ["n LIKE ?", "h LIKE ?"]
+            params.extend([f"%{q_str}%", f"%{q_str}%"])
+            for mid in matching_ids[:15]:
+                or_clauses.append("n LIKE ?")
+                params.append(f"%{mid}%")
+            where_parts.append(f"({' OR '.join(or_clauses)})")
+
+        sql = f"SELECT n, h, m, l FROM a WHERE {' AND '.join(where_parts)} ORDER BY n LIMIT ?"
+        params.append(limit)
+        try:
+            rows = conn.execute(sql, params).fetchall()
+            results: list[dict[str, Any]] = []
+            for r in rows:
+                name = r["n"]
+                game_title = ""
+                # Resolve character/card title from 4-digit chara_id or 6-digit card_id in path
+                m6 = re.search(r"(?<!\d)(\d{6})(?!\d)", name)
+                m4 = re.search(r"(?<!\d)(1\d{3})(?!\d)", name)
+                if m6 and int(m6.group(1)) in card_names:
+                    game_title = card_names[int(m6.group(1))]
+                elif m4 and int(m4.group(1)) in chara_names:
+                    game_title = chara_names[int(m4.group(1))]
+                else:
+                    stem = name.rsplit("/", 1)[-1].split(".")[0]
+                    if stem in cuesheets:
+                        game_title = f"CueSheet: {stem}"
+                results.append(
+                    {
+                        "name": name,
+                        "hash": r["h"],
+                        "category": r["m"],
+                        "size_bytes": r["l"],
+                        "game_title": game_title,
+                    }
+                )
+            return results
+        finally:
+            conn.close()

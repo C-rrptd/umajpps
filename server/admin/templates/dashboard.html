@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Umamusume JP Private Server — Admin</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; background: #0f172a; color: #e2e8f0; }
+    h1, h2 { color: #38bdf8; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 20px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 16px; overflow: hidden; }
+    .table-wrap { overflow-x: auto; max-height: 420px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; word-break: break-all; vertical-align: top; }
+    tr.selectable:hover { background: #334155; cursor: pointer; }
+    tr.selected-row { background: #0c4a6e; }
+    input, button { padding: 6px 10px; border-radius: 4px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    button { background: #0284c7; border-color: #0284c7; cursor: pointer; }
+    button:hover { background: #0369a1; }
+    .muted { color: #94a3b8; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Umamusume JP Private Server — Control Panel</h1>
+  <p class="muted" id="master-status">Loading master &amp; database state...</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Past Banners &amp; Story Events</h2>
+      <div style="margin-bottom:10px;">
+        <div class="muted">Active Gacha Banner:</div>
+        <select id="banner-select" style="width:75%;"></select>
+        <button onclick="setBanner()">Set Banner</button>
+      </div>
+      <div>
+        <div class="muted">Active Story Event:</div>
+        <select id="event-select" style="width:75%;"></select>
+        <button onclick="setEvent()">Set Event</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Game Variables</h2>
+      <table id="vars-table"><thead><tr><th>Key</th><th>Value</th><th>Range</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+
+    <div class="card">
+      <h2>Player Accounts</h2>
+      <div style="margin-bottom:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input id="new-name" placeholder="Trainer name" value="Trainer" />
+        <button onclick="createAccount()">Create Account</button>
+        <button onclick="setActiveAccount(0)">Use Client ID (Auto)</button>
+        <span class="muted" id="active-account-label"></span>
+      </div>
+      <div class="table-wrap">
+        <table id="acc-table"><thead><tr><th>Play As</th><th>Viewer ID</th><th>Name</th><th>Carats</th><th>TP</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Asset Browser &amp; Real-Time Swapper</h2>
+      <div style="margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap;">
+        <select id="asset-cat" onchange="searchAssets()">
+          <option value="all">All Assets</option>
+          <option value="audio">Audio (.acb/.awb)</option>
+          <option value="model">3D Models</option>
+          <option value="texture">Textures</option>
+        </select>
+        <input id="asset-q" placeholder="Search title, path, ID, or hash (e.g. bgm, 1001, スペシャルウィーク)" style="flex:1;" onkeydown="if(event.key==='Enter') searchAssets()" />
+        <button onclick="searchAssets()">Search</button>
+      </div>
+      <div id="swap-box" style="margin-bottom:12px; padding:10px; background:#0f172a; border:1px solid #334155; border-radius:6px;">
+        <div class="muted">Selected Game Object:</div>
+        <div id="selected-label" style="margin:4px 0 8px 0; font-weight:600;">None selected — click "Select" on any row below</div>
+        <input type="hidden" id="selected-hash" value="" />
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input type="file" id="swap-file" />
+          <label class="muted"><input type="checkbox" id="apply-disk" checked /> Apply to Persistent/dat</label>
+          <button onclick="swapSelected()">Upload &amp; Swap</button>
+        </div>
+        <div id="swap-status" class="muted" style="margin-top:6px;"></div>
+      </div>
+      <div class="table-wrap">
+        <table id="asset-table"><thead><tr><th style="width:70px;">Pick</th><th style="width:28%;">In-Game Title / Cue</th><th>Asset Path</th><th style="width:80px;">Status</th></tr></thead><tbody></tbody></table>
+      </div>
+      <hr style="border-color:#334155" />
+      <h3>DB Backups</h3>
+      <button onclick="createBackup()">Create DB Backup</button>
+      <ul id="backup-list"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Audit Log</h2>
+      <table id="audit-table"><thead><tr><th>Time</th><th>Action</th><th>Target</th><th>New Value</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+
+  <script>
+    async function load() {
+      const res = await fetch('/admin/api/overview');
+      const data = await res.json();
+      const m = data.master_summary;
+      document.getElementById('master-status').textContent =
+        `master.mdb: ${m.master_mdb_present} | meta_decrypted.sqlite: ${m.meta_sqlite_present} | counts: ${JSON.stringify(m.counts)}`;
+
+      const bSel = document.getElementById('banner-select');
+      bSel.innerHTML = '<option value="0">Default (0)</option>';
+      for (const b of data.banners || []) {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        opt.textContent = `[${b.id}] ${b.name}`;
+        if (Number(data.active_banner_id) === Number(b.id)) opt.selected = true;
+        bSel.appendChild(opt);
+      }
+
+      const eSel = document.getElementById('event-select');
+      eSel.innerHTML = '<option value="0">None (0)</option>';
+      for (const ev of data.events || []) {
+        const opt = document.createElement('option');
+        opt.value = ev.id;
+        opt.textContent = `[${ev.id}] ${ev.name}`;
+        if (Number(data.active_event_id) === Number(ev.id)) opt.selected = true;
+        eSel.appendChild(opt);
+      }
+
+      const vBody = document.querySelector('#vars-table tbody');
+      vBody.innerHTML = '';
+      for (const v of data.variables) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${v.key}<div class="muted">${v.description}</div></td>
+          <td><input id="var-${v.key}" value="${v.current_value}" size="8"/></td>
+          <td class="muted">${v.min_value ?? ''}..${v.max_value ?? ''}</td>
+          <td><button onclick="saveVar('${v.key}')">Save</button></td>`;
+        vBody.appendChild(tr);
+      }
+
+      document.getElementById('active-account-label').textContent =
+        data.active_viewer_id > 0 ? `Active override: ${data.active_viewer_id}` : 'Active: Client ID (Auto)';
+      const aBody = document.querySelector('#acc-table tbody');
+      aBody.innerHTML = '';
+      for (const a of data.accounts) {
+        const isActive = Number(data.active_viewer_id) === Number(a.viewer_id);
+        const tr = document.createElement('tr');
+        if (isActive) tr.className = 'selected-row';
+        tr.innerHTML = `<td>${isActive ? '<b style="color:#4ade80">ACTIVE</b>' : `<button onclick="setActiveAccount(${a.viewer_id})">Play As</button>`}</td>
+          <td>${a.viewer_id}</td><td>${a.name}</td>
+          <td><input id="fc-${a.viewer_id}" value="${a.fcoin}" size="7"/></td>
+          <td><input id="tp-${a.viewer_id}" value="${a.tp}" size="4"/></td>
+          <td><button onclick="saveAcc(${a.viewer_id})">Save</button></td>`;
+        aBody.appendChild(tr);
+      }
+
+      const bList = document.getElementById('backup-list');
+      bList.innerHTML = '';
+      for (const b of data.backups) {
+        const li = document.createElement('li');
+        li.innerHTML = `${b} <button onclick="restoreBackup('${b}')">Restore</button>`;
+        bList.appendChild(li);
+      }
+
+      const auBody = document.querySelector('#audit-table tbody');
+      auBody.innerHTML = '';
+      for (const l of data.audit_log) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="muted">${l.created_at}</td><td>${l.action}</td><td>${l.target_key}</td><td>${l.new_value ?? ''}</td>`;
+        auBody.appendChild(tr);
+      }
+    }
+
+    async function saveVar(key) {
+      const val = document.getElementById(`var-${key}`).value;
+      const r = await fetch(`/admin/api/variables/${encodeURIComponent(key)}`, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value: val})
+      });
+      if (!r.ok) alert(await r.text());
+      await load();
+    }
+
+    async function setBanner() {
+      const val = document.getElementById('banner-select').value;
+      await fetch('/admin/api/variables/gacha.active_banner_id', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value: val})
+      });
+      await load();
+    }
+
+    async function setEvent() {
+      const val = document.getElementById('event-select').value;
+      await fetch('/admin/api/variables/event.active_story_event_id', {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({value: val})
+      });
+      await load();
+    }
+
+    async function setActiveAccount(id) {
+      await fetch(`/admin/api/accounts/active/${id}`, {method: 'PUT'});
+      await load();
+    }
+
+    async function createAccount() {
+      const name = document.getElementById('new-name').value;
+      await fetch(`/admin/api/accounts?name=${encodeURIComponent(name)}`, {method: 'POST'});
+      await load();
+    }
+
+    async function saveAcc(id) {
+      const fcoin = parseInt(document.getElementById(`fc-${id}`).value, 10);
+      const tp = parseInt(document.getElementById(`tp-${id}`).value, 10);
+      await fetch(`/admin/api/accounts/${id}/currency`, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({fcoin, tp})
+      });
+      await load();
+    }
+
+    function selectAsset(hash, name, title, rowEl) {
+      document.getElementById('selected-hash').value = hash;
+      document.getElementById('selected-label').textContent = `${title ? title + ' — ' : ''}${name} (${hash})`;
+      document.getElementById('swap-status').textContent = '';
+      document.querySelectorAll('#asset-table tbody tr').forEach(r => r.classList.remove('selected-row'));
+      if (rowEl) rowEl.classList.add('selected-row');
+    }
+
+    async function searchAssets() {
+      const q = document.getElementById('asset-q').value;
+      const cat = document.getElementById('asset-cat').value;
+      const r = await fetch(`/admin/api/assets/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(cat)}&limit=25`);
+      const data = await r.json();
+      const tbody = document.querySelector('#asset-table tbody');
+      tbody.innerHTML = '';
+      const activeHash = document.getElementById('selected-hash').value;
+      for (const item of data.items) {
+        const tr = document.createElement('tr');
+        tr.className = 'selectable' + (item.hash === activeHash ? ' selected-row' : '');
+        tr.onclick = () => selectAsset(item.hash, item.name, item.game_title || '', tr);
+        const status = item.swapped ? `<b style="color:#4ade80">SWAPPED</b><br><button onclick="event.stopPropagation(); restoreAsset('${item.hash}')">Restore</button>` : '<span class="muted">Original</span>';
+        tr.innerHTML = `<td><button type="button">Select</button></td>
+          <td>${item.game_title || '<span class="muted">-</span>'}</td>
+          <td><code>${item.name}</code><div class="muted">${item.hash} (${item.size_bytes} B)</div></td>
+          <td>${status}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function swapSelected() {
+      const hash = document.getElementById('selected-hash').value;
+      const inp = document.getElementById('swap-file');
+      const statusEl = document.getElementById('swap-status');
+      if (!hash) { statusEl.textContent = 'Select a game object from the table first.'; return; }
+      if (!inp.files.length) { statusEl.textContent = 'Choose a replacement file first.'; return; }
+      const fd = new FormData();
+      fd.append('asset_target', hash);
+      fd.append('apply_to_disk', document.getElementById('apply-disk').checked ? 'true' : 'false');
+      fd.append('file', inp.files[0]);
+      statusEl.textContent = 'Uploading & swapping...';
+      const r = await fetch('/admin/api/assets/swap', {method: 'POST', body: fd});
+      if (!r.ok) {
+        statusEl.textContent = 'Error: ' + await r.text();
+        return;
+      }
+      const res = await r.json();
+      statusEl.textContent = `Swapped ${res.asset_name} (applied_to_disk=${res.applied_to_disk}).`;
+      await searchAssets();
+      await load();
+    }
+
+    async function restoreAsset(hash) {
+      const r = await fetch(`/admin/api/assets/restore/${encodeURIComponent(hash)}`, {method: 'POST'});
+      if (!r.ok) alert(await r.text());
+      await searchAssets();
+      await load();
+    }
+
+    async function createBackup() {
+      await fetch('/admin/api/backups', {method: 'POST'});
+      await load();
+    }
+
+    async function restoreBackup(filename) {
+      await fetch('/admin/api/backups/restore', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filename})
+      });
+      await load();
+    }
+
+    load();
+    searchAssets();
+  </script>
+</body>
+</html>

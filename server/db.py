@@ -189,6 +189,9 @@ def db_session(db_path: Path) -> Iterator[sqlite3.Connection]:
 def init_db(db_path: Path) -> None:
     with db_session(db_path) as conn:
         conn.executescript(MIGRATION_V1)
+        # existing DBs predate the sex column (client sends user/change_sex every launch)
+        if "sex" not in {r["name"] for r in conn.execute("PRAGMA table_info(accounts)")}:
+            conn.execute("ALTER TABLE accounts ADD COLUMN sex INTEGER NOT NULL DEFAULT 1")
         row = conn.execute(
             "SELECT version FROM schema_migrations WHERE version = 1"
         ).fetchone()

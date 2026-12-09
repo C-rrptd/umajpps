@@ -36,6 +36,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.res_ver = cfg.resource_version
     app.include_router(build_admin_router())
 
+    def _write_log(entry: str) -> None:
+        for target in (
+            cfg.db_path.parent / "server_requests.log",
+            Path("C:/Users/C_rrptd/Desktop/umamusume_traffic.log"),
+        ):
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("a", encoding="utf-8") as f:
+                    f.write(entry)
+            except Exception:
+                pass
+
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         import json
@@ -53,7 +65,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if hdr_ver and hdr_ver.strip("0") and request.url.path.startswith("/umamusume"):
             app.state.res_ver = hdr_ver
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            # a raising handler never reached the log below, so crashes (HTTP 500 -> client crash) were invisible
+            import traceback
+
+            _write_log(
+                f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]}] "
+                f"{request.method} {request.url.path} -> EXCEPTION\n{traceback.format_exc()}"
+            )
+            raise
 
         # Capture response body for logging
         resp_body = getattr(response, "body", None)
@@ -88,16 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"  SEND ({len(raw_req)}B, ct={req_ct}): {_preview(raw_req, req_ct)}\n"
             f"  RECV ({len(resp_body or b'')}B, ct={response.media_type or ''}): {_preview(resp_body, response.media_type or '')}\n"
         )
-        for target in (
-            cfg.db_path.parent / "server_requests.log",
-            Path("C:/Users/C_rrptd/Desktop/umamusume_traffic.log"),
-        ):
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("a", encoding="utf-8") as f:
-                    f.write(entry)
-            except Exception:
-                pass
+        _write_log(entry)
         return response
 
     async def _parse(request: Request) -> tuple[dict[str, Any], str]:
@@ -249,8 +262,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         req, fmt = await _parse(request)
         schema_path = cfg.db_path.parent / "response_schema.json"
-        active_banner = int(get_variable(cfg.db_path, "gacha.active_banner_id")) or 1
-        ids = app.state.master.list_active_gacha_ids(int(time.time())) or [active_banner]
+        chosen = int(get_variable(cfg.db_path, "gacha.active_banner_id"))
+        active = app.state.master.list_active_gacha_ids(int(time.time()))
+        # the home screen advertises `chosen` (player snapshot), so the gacha list must contain it, first
+        ids = ([chosen] if chosen > 0 else []) + [i for i in active if i != chosen] or [1]
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -418,11 +433,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if endpoint.startswith("user/"):
             # change_sex / change_comment / etc: client feeds the response to WorkUserData.SetUserData, so {} crashes it.
             vid = vid or int(get_variable(cfg.db_path, "account.active_viewer_id"))
+            player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)  # creates a missing account
+            with db_session(cfg.db_path) as conn:
+                if "sex" in req:
+                    conn.execute("UPDATE accounts SET sex = ? WHERE viewer_id = ?", (int(req["sex"]), vid))
+                if "comment" in req:
+                    conn.execute("UPDATE accounts SET comment = ? WHERE viewer_id = ?", (str(req["comment"]), vid))
             ui = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)["user_info"]
-            if "sex" in req:
-                ui["sex"] = int(req["sex"])
-            if "comment" in req:
-                ui["comment"] = str(req["comment"])
             return _reply(vid, sid, {"user_info": ui}, fmt)
         # shortcut: schema-driven empty defaults (run client/dump_schema.py once); falls back to {} when no schema/class.
         data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json")

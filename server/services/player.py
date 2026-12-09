@@ -42,6 +42,13 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
     active_banner_id = int(get_variable(db_path, "gacha.active_banner_id"))
     active_event_id = int(get_variable(db_path, "event.active_story_event_id"))
     with db_session(db_path) as conn:
+        missing = conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None
+    if missing and viewer_id > 0:
+        # DB reset/restored but client (or active_viewer_id) still points at the old id: KeyError -> HTTP 500 -> client crash
+        from server.services import auth
+
+        auth.signup(db_path, viewer_id=viewer_id)
+    with db_session(db_path) as conn:
         acc = conn.execute(
             "SELECT * FROM accounts WHERE viewer_id = ?",
             (viewer_id,),
@@ -114,7 +121,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                 "viewer_id": acc["viewer_id"],
                 "name": acc["name"],
                 "honor_data": None,
-                "sex": 1,
+                "sex": acc["sex"],
                 "tutorial_step": acc["tutorial_step"],
                 "leader_chara_id": acc["leader_chara_id"],
                 "support_card_id_array": [s["support_card_id"] for s in supports[:6]],
@@ -352,6 +359,28 @@ def update_player_currency(
             ),
         )
         return {"viewer_id": viewer_id, "coin": new_coin, "fcoin": new_fcoin, "tp": new_tp}
+
+
+def set_item(db_path: Path, viewer_id: int, item_id: int, number: int, actor: str = "admin") -> dict[str, Any]:
+    number = min(2_000_000_000, max(0, int(number)))
+    with db_session(db_path) as conn:
+        if conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None:
+            raise KeyError(f"Account not found: {viewer_id}")
+        old = conn.execute(
+            "SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, item_id)
+        ).fetchone()
+        conn.execute(
+            "INSERT INTO user_items (viewer_id, item_id, number) VALUES (?, ?, ?) "
+            "ON CONFLICT(viewer_id, item_id) DO UPDATE SET number = excluded.number",
+            (viewer_id, item_id, number),
+        )
+        conn.execute(
+            "INSERT INTO config_audit_log (actor, action, target_key, old_value, new_value, created_at) "
+            "VALUES (?, 'set_item', ?, ?, ?, ?)",
+            (actor, f"account:{viewer_id}", f"item_id={item_id},number={old['number'] if old else 0}",
+             f"item_id={item_id},number={number}", utc_now_iso()),
+        )
+    return {"viewer_id": viewer_id, "item_id": item_id, "number": number}
 
 
 def grant_card(

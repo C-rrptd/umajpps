@@ -52,8 +52,18 @@
         <span class="muted" id="active-account-label"></span>
       </div>
       <div class="table-wrap">
-        <table id="acc-table"><thead><tr><th>Play As</th><th>Viewer ID</th><th>Name</th><th>Carats</th><th>TP</th><th></th></tr></thead><tbody></tbody></table>
+        <table id="acc-table"><thead><tr><th>Play As</th><th>Viewer ID</th><th>Name</th><th>Gold</th><th>Carats</th><th>TP</th><th></th></tr></thead><tbody></tbody></table>
       </div>
+      <div style="margin-top:10px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <span class="muted">Grant to viewer</span>
+        <input id="grant-vid" placeholder="viewer id" size="10" />
+        <input id="grant-item" placeholder="item id" size="8" />
+        <input id="grant-num" placeholder="amount" size="8" />
+        <button onclick="setItem()">Set Item</button>
+        <input id="grant-card" placeholder="card id" size="8" />
+        <button onclick="grantCard()">Grant Card</button>
+      </div>
+      <div class="muted">Changes show up in-game after the client re-logs (restart to title).</div>
     </div>
 
     <div class="card">
@@ -74,6 +84,9 @@
         <input type="hidden" id="selected-hash" value="" />
         <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <input type="file" id="swap-file" />
+          <span class="muted">or game asset:</span>
+          <span id="source-label" class="muted">none (use "As source" on a row)</span>
+          <input type="hidden" id="source-hash" value="" />
           <label class="muted"><input type="checkbox" id="apply-disk" checked /> Apply to Persistent/dat</label>
           <button onclick="swapSelected()">Upload &amp; Swap</button>
         </div>
@@ -143,11 +156,15 @@
         if (isActive) tr.className = 'selected-row';
         tr.innerHTML = `<td>${isActive ? '<b style="color:#4ade80">ACTIVE</b>' : `<button onclick="setActiveAccount(${a.viewer_id})">Play As</button>`}</td>
           <td>${a.viewer_id}</td><td>${a.name}</td>
-          <td><input id="fc-${a.viewer_id}" value="${a.fcoin}" size="7"/></td>
+          <td><input id="co-${a.viewer_id}" value="${a.coin}" size="10"/></td>
+          <td><input id="fc-${a.viewer_id}" value="${a.fcoin}" size="10"/></td>
           <td><input id="tp-${a.viewer_id}" value="${a.tp}" size="4"/></td>
           <td><button onclick="saveAcc(${a.viewer_id})">Save</button></td>`;
         aBody.appendChild(tr);
       }
+
+      const gv = document.getElementById('grant-vid');
+      if (!gv.value) gv.value = data.active_viewer_id || (data.accounts[0] || {}).viewer_id || '';
 
       const bList = document.getElementById('backup-list');
       bList.innerHTML = '';
@@ -205,13 +222,38 @@
       await load();
     }
 
-    async function saveAcc(id) {
-      const fcoin = parseInt(document.getElementById(`fc-${id}`).value, 10);
-      const tp = parseInt(document.getElementById(`tp-${id}`).value, 10);
-      await fetch(`/admin/api/accounts/${id}/currency`, {
-        method: 'PUT', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({fcoin, tp})
+    // server caps at int32; clamp here so huge input (1e38) is not sent as a float and 422'd
+    const num = (el, max = 2000000000) => Math.min(max, Math.max(0, parseInt(el.value, 10) || 0));
+
+    async function put(url, body) {
+      const r = await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      if (!r.ok) alert(await r.text());
+      await load();
+    }
+
+    function saveAcc(id) {
+      put(`/admin/api/accounts/${id}/currency`, {
+        coin: num(document.getElementById(`co-${id}`)),
+        fcoin: num(document.getElementById(`fc-${id}`)),
+        tp: num(document.getElementById(`tp-${id}`), 9999),
       });
+    }
+
+    function setItem() {
+      const vid = document.getElementById('grant-vid').value.trim();
+      put(`/admin/api/accounts/${vid}/items`, {
+        item_id: parseInt(document.getElementById('grant-item').value, 10),
+        number: num(document.getElementById('grant-num')),
+      });
+    }
+
+    async function grantCard() {
+      const vid = document.getElementById('grant-vid').value.trim();
+      const r = await fetch(`/admin/api/accounts/${vid}/cards`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({card_id: parseInt(document.getElementById('grant-card').value, 10)})
+      });
+      if (!r.ok) alert(await r.text());
       await load();
     }
 
@@ -236,7 +278,7 @@
         tr.className = 'selectable' + (item.hash === activeHash ? ' selected-row' : '');
         tr.onclick = () => selectAsset(item.hash, item.name, item.game_title || '', tr);
         const status = item.swapped ? `<b style="color:#4ade80">SWAPPED</b><br><button onclick="event.stopPropagation(); restoreAsset('${item.hash}')">Restore</button>` : '<span class="muted">Original</span>';
-        tr.innerHTML = `<td><button type="button">Select</button></td>
+        tr.innerHTML = `<td><button type="button">Select</button><br><button type="button" onclick="event.stopPropagation(); setSource('${item.hash}', this.dataset.n)" data-n="${item.name}">As source</button></td>
           <td>${item.game_title || '<span class="muted">-</span>'}</td>
           <td><code>${item.name}</code><div class="muted">${item.hash} (${item.size_bytes} B)</div></td>
           <td>${status}</td>`;
@@ -244,16 +286,22 @@
       }
     }
 
+    function setSource(hash, name) {
+      document.getElementById('source-hash').value = hash;
+      document.getElementById('source-label').textContent = `${name} (${hash})`;
+    }
+
     async function swapSelected() {
       const hash = document.getElementById('selected-hash').value;
       const inp = document.getElementById('swap-file');
       const statusEl = document.getElementById('swap-status');
       if (!hash) { statusEl.textContent = 'Select a game object from the table first.'; return; }
-      if (!inp.files.length) { statusEl.textContent = 'Choose a replacement file first.'; return; }
+      const src = document.getElementById('source-hash').value;
+      if (!inp.files.length && !src) { statusEl.textContent = 'Choose a file, or pick a game asset "As source".'; return; }
       const fd = new FormData();
       fd.append('asset_target', hash);
       fd.append('apply_to_disk', document.getElementById('apply-disk').checked ? 'true' : 'false');
-      fd.append('file', inp.files[0]);
+      if (inp.files.length) fd.append('file', inp.files[0]); else fd.append('source_asset', src);
       statusEl.textContent = 'Uploading & swapping...';
       const r = await fetch('/admin/api/assets/swap', {method: 'POST', body: fd});
       if (!r.ok) {

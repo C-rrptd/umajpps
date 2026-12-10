@@ -62,7 +62,9 @@
     <div class="row"><select id="card-kind" onchange="loadCards()"><option value="chara">Trainee</option><option value="support">Support card</option></select>
       <input class="grow" id="card-q" placeholder="Search name or id…" oninput="debounce(loadCards)" />
       <select class="grow" id="card-sel"></select><button class="b" onclick="giveCard()">Grant</button></div>
-    <div class="mute">Support-card grant uses the Gacha slots path; grants trainees or support cards directly.</div>
+    <div class="mute">Grants trainees or support cards directly.</div>
+    <div class="row"><span class="mute">Characters</span><input class="grow" id="chara-id" placeholder="chara id, e.g. 1004" /><button class="b" onclick="giveChara(false)">Grant</button><button class="b" onclick="giveChara(true)">Grant all</button></div>
+    <div class="mute">Character shop rows unlock by owning the character (49 shop rows, ids 1001-1049).</div>
   </div>
 </section>
 
@@ -214,6 +216,10 @@ async function giveItem(mode) {
   const r = await api('POST',`/admin/api/accounts/${vid}/items`,{item_id:id,amount:Number($('item-amt').value),mode}); if(r) toast(`Item ${id} is now ${r.number}`);
 }
 async function loadCards() { const r = await api('GET',`/admin/api/cards?kind=${$('card-kind').value}&q=`+encodeURIComponent($('card-q').value)); if(r) fill($('card-sel'), r.cards, c=>c.id, c=>`${c.name}  (#${c.id}, ★${c.rarity})`); }
+async function giveChara(all) {
+  const vid=$('g-viewer').value, id=Number($('chara-id').value)||0; if(!vid||(!all&&!id)) return toast('Pick a viewer and a character id', true);
+  const r = await api('POST',`/admin/api/accounts/${vid}/charas`,{chara_id:id,all}); if (r) toast(`Granted ${r.granted} character(s)`);
+}
 async function giveCard() {
   const vid=$('g-viewer').value, id=Number($('card-sel').value); if(!vid||!id) return toast('Pick a viewer and a card', true);
   if (await api('POST',`/admin/api/accounts/${vid}/cards`,{card_id:id})) toast('Granted');

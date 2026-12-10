@@ -59,6 +59,9 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
         # Client resolves home_position_info cloth ids through WorkDressData (built from cloth_list); an unowned id -> NullReferenceException.
         dress_ids = master.list_dress_ids() if master is not None else []
 
+        # Shop rows with condition_type 5 (49 of them, values 1001-1049) are unlocked by owning that character: list every owned
+        # card's character plus any admin-granted ones, not a fixed three.
+        granted = {r["chara_id"] for r in conn.execute("SELECT chara_id FROM user_charas WHERE viewer_id = ?", (viewer_id,))}
         cards = [
             {
                 "card_id": r["card_id"],
@@ -72,6 +75,8 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                 (viewer_id,),
             ).fetchall()
         ]
+
+        chara_ids = sorted({1001, 1002, 1003} | granted | (master.chara_ids_for_cards([c["card_id"] for c in cards]) if master is not None else set()))
 
         supports = [
             {
@@ -155,7 +160,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                     "fan": 0,
                     "create_time": acc["created_at"],
                 }
-                for cid in (1001, 1002, 1003)
+                for cid in chara_ids
             ],
             "card_list": cards,
             "support_card_list": supports,

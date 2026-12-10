@@ -329,3 +329,44 @@ def test_item_replies_carry_live_state_and_gacha_lists_only_chosen(tmp_path: Pat
         client.put("/admin/api/variables/gacha.active_banner_id", json={"value": "30486"})
         gi = client.post("/umamusume/gacha/index", json={"viewer_id": vid}).json()["data"]["gacha_info_list"]
         assert [g["id"] for g in gi] == [30486]
+
+
+def test_chara_list_follows_cards_and_granted_charas(tmp_path: Path) -> None:
+    import pytest
+
+    with _make_client(tmp_path) as client:
+        if not client.get("/health").json()["master"]["master_mdb_present"]:
+            pytest.skip("master.mdb not available")
+        vid = client.post("/umamusume/tool/signup", json={"device_id": "u-4"}).json()["data_headers"]["viewer_id"]
+        ids = lambda: {c["chara_id"] for c in client.post("/umamusume/load/index", json={"viewer_id": vid}).json()["data"]["chara_list"]}
+        assert ids() == {1001, 1002, 1003}
+        assert client.post(f"/admin/api/accounts/{vid}/charas", json={"chara_id": 1030}).status_code == 200
+        assert 1030 in ids()
+        assert client.post(f"/admin/api/accounts/{vid}/charas", json={"chara_id": 99999999}).status_code == 400
+        assert client.post(f"/admin/api/accounts/{vid}/charas", json={"all": True}).status_code == 200
+        assert {1004, 1049} <= ids()
+
+
+def test_honor_index_uses_honor_list_schema_and_catch_all_echoes_header_sid(tmp_path: Path) -> None:
+    import pytest
+
+    src = Path(__file__).parent.parent / "data" / "response_schema.json"
+    if not src.is_file():
+        pytest.skip("response_schema.json not available")
+    import shutil
+
+    shutil.copy(src, tmp_path / "response_schema.json")  # the server reads it next to the DB
+    with _make_client(tmp_path) as client:
+        r = client.post("/umamusume/honor/index", json={"viewer_id": 1}, headers={"sid": "abc123"}).json()
+        assert r["data_headers"]["sid"] == "abc123"
+        assert {"honor_list", "new_honor_id_array", "mission_list"} <= set(r["data"])
+
+
+def test_catch_all_echoes_header_sid_and_honor_has_default_arrays(tmp_path: Path) -> None:
+    import shutil
+
+    shutil.copy(Path(__file__).resolve().parents[1] / "data" / "response_schema.json", tmp_path / "response_schema.json")  # lives beside the db
+    with _make_client(tmp_path) as client:
+        r = client.post("/umamusume/honor/index", json={"viewer_id": 1}, headers={"sid": "abc123"}).json()
+        assert r["data_headers"]["sid"] == "abc123"
+        assert r["data"]["honor_list"] == [] and r["data"]["new_honor_id_array"] == []

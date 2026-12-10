@@ -499,7 +499,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def catch_all_game_api(endpoint: str, request: Request) -> Response:
         req, fmt = await _parse(request)
         vid = int(req.get("viewer_id", 0))
-        sid = str(req.get("sid", ""))
+        sid = request.headers.get("sid") or str(req.get("sid", ""))  # same as every explicit handler; the client sends it as a header
         if endpoint.startswith("user/"):
             # change_sex / change_comment / etc: client feeds the response to WorkUserData.SetUserData, so {} crashes it.
             vid = vid or int(get_variable(cfg.db_path, "account.active_viewer_id"))

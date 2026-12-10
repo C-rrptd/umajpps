@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+data/pytest_tmp/
+data/*.fixed.db
+*.crdownload

@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS user_cards (
     FOREIGN KEY (viewer_id) REFERENCES accounts(viewer_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_charas (
+    viewer_id INTEGER NOT NULL,
+    chara_id INTEGER NOT NULL,
+    PRIMARY KEY (viewer_id, chara_id),
+    FOREIGN KEY (viewer_id) REFERENCES accounts(viewer_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS user_support_cards (
     viewer_id INTEGER NOT NULL,
     support_card_id INTEGER NOT NULL,

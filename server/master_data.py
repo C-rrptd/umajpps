@@ -247,6 +247,30 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def chara_ids_for_cards(self, card_ids: list[int]) -> set[int]:
+        """chara_id of each trainee card_id, from master card_data. No master -> empty set."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None or not card_ids:
+            return set()
+        try:
+            marks = ",".join("?" * len(card_ids))
+            return {int(r[0]) for r in conn.execute(f"SELECT DISTINCT chara_id FROM card_data WHERE id IN ({marks})", card_ids)}
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
+
+    def all_chara_ids(self) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [int(r[0]) for r in conn.execute("SELECT id FROM chara_data ORDER BY id")]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
     def has_id(self, table: str, row_id: int) -> bool:
         """True if master.mdb has `table`.id == row_id. No master file or table -> True (cannot judge). `table` is a code constant, never user input."""
         conn = self._connect_ro(self.master_mdb_path)

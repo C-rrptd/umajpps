@@ -50,7 +50,7 @@ def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | 
     # the client names some classes Load where the URL says index (gacha/index -> GachaLoadResponse)
     names = [pas]
     if pas.endswith("Index"):
-        names += [pas[:-5] + "Load", pas[:-5]]  # gacha/index -> GachaLoad, read_info/index -> ReadInfo
+        names += [pas[:-5] + "Load", pas[:-5], pas[:-5] + "List"]  # gacha/index -> GachaLoad, read_info/index -> ReadInfo, honor/index -> HonorList
     elif pas.endswith("Load"):
         names += [pas[:-4] + "Index", pas[:-4]]
     for nm in names:

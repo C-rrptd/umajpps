@@ -9,7 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from server.db import backup_db, restore_db
+from server.db import backup_db, db_session, restore_db
 from server.services import assets, gacha, player, variables
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -25,6 +25,11 @@ class CurrencyUpdateBody(BaseModel):
     fcoin: int | None = None
     tp: int | None = None
     actor: str = "admin"
+
+
+class GrantCharaBody(BaseModel):
+    chara_id: int = 0  # 0 with all=true
+    all: bool = False
 
 
 class GrantCardBody(BaseModel):
@@ -112,6 +117,18 @@ def build_admin_router() -> APIRouter:
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @router.post("/api/accounts/{viewer_id}/charas")
+    def add_chara(viewer_id: int, body: GrantCharaBody, request: Request) -> dict[str, int]:
+        m = request.app.state.master
+        ids = m.all_chara_ids() if body.all else [body.chara_id]
+        if not ids or (not body.all and not m.has_id("chara_data", body.chara_id)):
+            raise HTTPException(400, f"Unknown character id {body.chara_id}: not in master chara_data")
+        with db_session(request.app.state.settings.db_path) as conn:
+            if conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None:
+                raise HTTPException(404, f"Account not found: {viewer_id}")
+            conn.executemany("INSERT OR IGNORE INTO user_charas (viewer_id, chara_id) VALUES (?, ?)", [(viewer_id, i) for i in ids])
+        return {"granted": len(ids)}
 
     @router.post("/api/accounts/{viewer_id}/cards")
     def add_card(viewer_id: int, body: GrantCardBody, request: Request) -> dict[str, str]:

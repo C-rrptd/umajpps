@@ -42,8 +42,10 @@ def _get(url: str) -> bytes | None:
 def _download(h: str, size: int, asset_dir: Path, host: str) -> bool:
     dest = _disk_bundle_path(asset_dir, h)
     for folder in _FOLDERS:
-        data = _get(f"{host}/dl/resources/{folder}/{h[:2]}/{h}")
+        url = f"{host}/dl/resources/{folder}/{h[:2]}/{h}"
+        data = _get(url)
         if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
+            log.warning("movie %s: %s -> %s", h, url, "no 200 reply" if not data else f"got {len(data)} bytes, manifest says {size}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(h + ".part")
@@ -69,7 +71,8 @@ def _run() -> None:
             log.warning("movie %s: %s", h, e)
         with _lock:
             _status[h] = ("done" if ok else "failed", time.time())
-        log.info("movie %s -> %s", h, "downloaded" if ok else "FAILED")
+        # WARNING level on purpose: uvicorn installs no handler for this logger, so INFO never reaches the console and failures were silent.
+        (log.info if ok else log.warning)("movie %s (%s bytes expected) -> %s", h, size, "downloaded" if ok else "FAILED on every CDN folder tried")
 
 
 def ensure(master: Any, asset_dir: Path, host: str, banner_ids: list[int], limit: int | None = None) -> dict[int, list[str]]:

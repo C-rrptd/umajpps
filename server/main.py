@@ -442,11 +442,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if cache.is_file() and cache.stat().st_size > 0:
             return FileResponse(cache)
         url = f"{cfg.cdn_host}/dl/{rel}"
-        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
-            try:
-                r = await c.get(url, params=dict(request.query_params))
-            except httpx.HTTPError:
-                r = None
+        r = None
+        # "Download all data" fires thousands of requests; one slow or dropped CDN reply must not abort the whole run.
+        async with httpx.AsyncClient(timeout=180, follow_redirects=True) as c:
+            for attempt in range(3):
+                try:
+                    r = await c.get(url, params=dict(request.query_params))
+                except httpx.HTTPError:
+                    r = None
+                if r is not None and (r.status_code == 200 or r.status_code in (403, 404)):
+                    break  # a real answer from the CDN: retrying will not change it
+                await asyncio.sleep(1 + attempt)
         if r is None or r.status_code != 200:
             raise HTTPException(status_code=r.status_code if r else 502, detail=f"CDN fail: {url}")
         cache.parent.mkdir(parents=True, exist_ok=True)

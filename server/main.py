@@ -290,8 +290,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
         stamp = m.stampsheet_gacha_ids() | m.ticket_gacha_ids()  # also drops admin "extra" ticket banners, which bypass the type filters above
         ids = [i for i in ids if i not in stamp]
-        if cfg.cdn_version and cfg.asset_dir.is_dir() and movies:
-            # Fetch missing banner movies from the CDN into dat; the first banner is waited for, the rest arrive for the next visit.
+        if cfg.cdn_host and cfg.asset_dir.is_dir() and movies:
+            # Fetch missing banner movies from the CDN into dat (hash-addressed, no CDN version needed); the first banner is waited for, the rest arrive for the next visit.
             pending = movie_fetch.ensure(m, cfg.asset_dir, cfg.cdn_host, ids)
             first = next((pending[i] for i in ids if i in pending), [])
             if first:
@@ -428,14 +428,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # shortcut: 0-byte local bundle (truncated download) is treated as missing so CDN proxy can refill it
         if info["exists"] and info["local_path"] and info["size_bytes"] > 0:
             return FileResponse(info["local_path"])
-        if not cfg.cdn_version:
-            raise HTTPException(status_code=404, detail="Local asset not found")
         # shortcut: manifests stay 404 (the hook forces manifest sync); only bundles are proxied from the CDN.
         if "/manifests/" in f"/{asset_path}":
             raise HTTPException(status_code=404, detail="Manifest not proxied")
-        # Proxy + cache from the real CDN, swapping the fake version segment for the real one.
+        # Proxy + cache from the real CDN. resources/<folder>/<xx>/<hash> (bundles, movies, sound) is hash-addressed and
+        # needs no version; only a version-prefixed path needs UMAPS_CDN_VERSION to swap the fake segment for the real one.
         parts = asset_path.split("/")
         if parts and parts[0] == app.state.res_ver:
+            if not cfg.cdn_version:
+                raise HTTPException(status_code=404, detail="Local asset not found (set UMAPS_CDN_VERSION to proxy versioned paths)")
             parts[0] = cfg.cdn_version
         rel = "/".join(parts)
         cache = cfg.db_path.parent / "dl_cache" / rel

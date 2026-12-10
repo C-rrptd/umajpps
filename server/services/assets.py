@@ -201,6 +201,6 @@ def playable_gacha_ids(master: MasterDataStore, asset_dir: Path) -> set[int]:
         del sizes[h]
     ok: dict[int, bool] = {}
     for r in rows:
-        g = int(r["n"].split("/")[3])
+        g = r["g"]
         ok[g] = ok.get(g, True) and sizes.get(r["h"], 0) > 0
     return {g for g, good in ok.items() if good}

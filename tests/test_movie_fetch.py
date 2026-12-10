@@ -56,9 +56,29 @@ def test_wrong_size_download_is_never_written(tmp_path: Path, monkeypatch) -> No
         assert not (tmp_path / "dat" / "AB" / "AB123").exists()
 
 
-def test_off_without_cdn_version(tmp_path: Path, monkeypatch) -> None:
+def test_movies_fetched_without_cdn_version(tmp_path: Path, monkeypatch) -> None:
+    """Movie paths are hash-addressed: no UMAPS_CDN_VERSION needed. Gating on it left banners movie-less -> kicked to title."""
     _reset()
-    monkeypatch.setattr(movie_fetch, "_get", lambda url: (_ for _ in ()).throw(AssertionError("must not download")))
+    monkeypatch.setattr(movie_fetch, "_get", lambda url: b"12345")
     with _client(tmp_path, cdn_version="") as c:
         c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
-        _ids(c)
+        assert _ids(c) == [222]
+        assert (tmp_path / "dat" / "AB" / "AB123").read_bytes() == b"12345"
+
+
+def test_dl_resources_proxied_without_cdn_version(tmp_path: Path, monkeypatch) -> None:
+    """Client movie/bundle downloads arrive at /dl/resources/<folder>/<xx>/<hash> (Tempest hook): proxy them without a version."""
+    import httpx
+
+    seen = []
+
+    async def fake_get(self, url, params=None):
+        seen.append(url)
+        return httpx.Response(200, content=b"mov")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    with _client(tmp_path, cdn_version="") as c:
+        r = c.get("/dl/resources/Generic/ZZ/ZZ999")
+        assert r.status_code == 200 and r.content == b"mov"
+        assert seen == ["https://prd-storage-game-umamusume.akamaized.net/dl/resources/Generic/ZZ/ZZ999"]
+        assert c.get("/dl/00000000/manifests/x").status_code == 404

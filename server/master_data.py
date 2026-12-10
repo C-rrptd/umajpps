@@ -133,20 +133,29 @@ class MasterDataStore:
         return [int(r[0]) for r in rows if int(r[0]) in movies][:limit]
 
     def gacha_movies(self) -> list[dict[str, Any]]:
-        """Manifest entries movie/m/gacha/<id>/..., newest banner id first."""
+        """Movies a banner plays, each row tagged with its banner id "g", newest banner first.
+
+        movie/m/gacha/<id>/... is the banner intro; movie/m/announce/announce_<id 7 digits>_<n>_<n>.usm is the new-character
+        PV the gacha top also plays. Either one missing from dat -> "video load failed -> back to title".
+        """
         import re
 
         conn = self._connect_ro(self.meta_sqlite_path)
         if conn is None:
             return []
         try:
-            rows = [dict(r) for r in conn.execute("SELECT n, h, l FROM a WHERE n LIKE 'movie/m/gacha/%'")]
+            rows = [dict(r) for r in conn.execute(
+                "SELECT n, h, l FROM a WHERE n LIKE 'movie/m/gacha/%' OR n LIKE 'movie/m/announce/announce_%'")]
         except sqlite3.Error:
             return []
         finally:
             conn.close()
-        rows.sort(key=lambda r: -int((re.match(r"movie/m/gacha/(\d+)/", r["n"]) or [0, 0])[1]))
-        return rows
+        out = []
+        for r in rows:
+            if m := re.match(r"movie/m/(?:gacha/(\d+)/|announce/announce_(\d+)_)", r["n"]):
+                out.append({**r, "g": int(m.group(1) or m.group(2))})
+        out.sort(key=lambda r: -r["g"])
+        return out
 
     def regular_gacha_ids(self) -> set[int]:
         """Banners of the types that need no extra client data (see running_gacha_with_movie), running or not."""

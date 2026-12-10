@@ -2,7 +2,7 @@
 
 gacha/index only lists banners whose movie files are in dat (a missing movie ends in "video load failed -> title").
 Instead of shrinking the list, fetch the missing files in the background so every banner plays its own video.
-Needs UMAPS_CDN_VERSION set (the same switch that turns on the /dl CDN proxy).
+Movie paths are hash-addressed, so no UMAPS_CDN_VERSION is needed; only network access to UMAPS_CDN_HOST.
 """
 
 from __future__ import annotations
@@ -79,7 +79,7 @@ def ensure(master: Any, asset_dir: Path, host: str, banner_ids: list[int], limit
     """Queue every missing movie file of the first `limit` banners; returns {banner_id: [hash, ...]} still to arrive."""
     by_banner: dict[int, list[dict[str, Any]]] = {}
     for r in master.gacha_movies():
-        by_banner.setdefault(int(r["n"].split("/")[3]), []).append(r)
+        by_banner.setdefault(r["g"], []).append(r)
     pending: dict[int, list[str]] = {}
     global _worker
     now = time.time()

@@ -19,7 +19,7 @@ def _load(path: Path) -> dict[str, list[list[str]]]:
     return _cache[key]
 
 
-def _default(t: str, schema: dict, depth: int) -> Any:
+def _default(t: str, schema: dict, depth: int, name: str = "") -> Any:
     if t in _INTS:
         return 0
     if t in _FLOATS:
@@ -27,7 +27,8 @@ def _default(t: str, schema: dict, depth: int) -> Any:
     if t == "System.Boolean":
         return False
     if t == "System.String":
-        return ""
+        # client DateTime.Parse()s time/date strings; "" throws FormatException and kills the process
+        return "2000-01-01 00:00:00" if re.search(r"(time|date)(?!s)", name) else ""
     if "Dictionary<" in t:
         return {}
     if t.endswith("[]") or "List<" in t:
@@ -37,7 +38,7 @@ def _default(t: str, schema: dict, depth: int) -> Any:
         return None
     if len(fields) == 1 and fields[0][0] == "value__":  # enum
         return 0
-    return {n: _default(ft, schema, depth - 1) for n, ft in fields}
+    return {n: _default(ft, schema, depth - 1, n) for n, ft in fields}
 
 
 def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | None:
@@ -56,7 +57,7 @@ def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | 
         outer = f"Gallop.{nm}Response"
         for n, t in schema.get(outer, []):
             if n == "data":
-                d = _default(t, schema, depth)
+                d = _default(t, schema, depth, n)
                 return d if isinstance(d, dict) else None
         d = _default(f"{outer}.CommonResponse", schema, depth)
         if isinstance(d, dict):

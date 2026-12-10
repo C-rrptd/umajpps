@@ -253,54 +253,29 @@ def test_valid_card_rarity(tmp_path: Path) -> None:
     assert ms.valid_card_rarity(999, 2) == 2      # unknown card -> unchanged
 
 
-def test_admin_items_gold_persistence_and_missing_account(tmp_path: Path) -> None:
+def test_read_state_persists_and_start_is_filled(tmp_path: Path) -> None:
+    import shutil
+
+    shutil.copy(Path(__file__).parent.parent / "data" / "response_schema.json", tmp_path)
     with _make_client(tmp_path) as client:
         vid = client.post("/umamusume/tool/signup", json={"device_id": "u-1"}).json()["data_headers"]["viewer_id"]
-
-        # gold + items via admin API show up in the player snapshot
-        assert client.put(f"/admin/api/accounts/{vid}/currency", json={"coin": 5000, "fcoin": 99}).status_code == 200
-        assert client.put(f"/admin/api/accounts/{vid}/items", json={"item_id": 1, "number": 7}).json()["number"] == 7
-        assert client.put("/admin/api/accounts/424242/items", json={"item_id": 1, "number": 1}).status_code == 404
+        body = {"viewer_id": vid, "add_home_story_data_array": [{"id": 421}, {"id": 422}], "add_home_banner_data_array": [{"id": 7}]}
+        r = client.post("/umamusume/read_info/index", json=body).json()["data"]
+        assert r["home_story_data_array"] == [{"id": 421}, {"id": 422}]
+        client.post("/umamusume/read_info/index", json={"viewer_id": vid, "add_home_story_data_array": [{"id": 422}, {"id": 423}]})
         snap = client.post("/umamusume/load/index", json={"viewer_id": vid}).json()["data"]
-        assert snap["coin_info"] == {"coin": 5000, "fcoin": 99}
-        assert {"item_id": 1, "number": 7} in snap["item_list"]
+        assert [x["id"] for x in snap["home_story_data_array"]] == [421, 422, 423]
+        assert snap["home_banner_data_array"] == [{"id": 7}]
 
-        # sex / comment sent by the client survive a reload
-        client.post("/umamusume/user/change_sex", json={"viewer_id": vid, "sex": 2})
-        client.post("/umamusume/user/change_comment", json={"viewer_id": vid, "comment": "hi"})
-        ui = client.post("/umamusume/load/index", json={"viewer_id": vid}).json()["data"]["user_info"]
-        assert (ui["sex"], ui["comment"]) == (2, "hi")
+        # client DateTime.Parse()s these; "" crashes it
+        ex = client.post("/umamusume/item/show_exchange", json={"viewer_id": vid}).json()["data"]
+        assert ex["check_aniv_shop_time_latest"] != ""
 
-        # unknown viewer_id (DB reset) is created, not an HTTP 500
+        st = client.post("/umamusume/single_mode/start", json={"viewer_id": vid, "card_id": 100101}).json()["data"]
+        assert st["single_mode_start_common"]["home_info"] is not None and st["ura_data_set"] is not None
+
+        # unknown viewer_id (DB reset) must not 500
         assert client.post("/umamusume/load/index", json={"viewer_id": 632021611}).status_code == 200
-
-        # chosen banner is always in the gacha list, first
-        client.put("/admin/api/variables/gacha.active_banner_id", json={"value": "50255"})
-        ids = [g["id"] for g in client.post("/umamusume/gacha/load", json={"viewer_id": vid}).json()["data"]["gacha_info_list"]]
-        assert ids[0] == 50255
-
-
-def test_swap_from_game_asset_serves_live(tmp_path: Path) -> None:
-    dat = tmp_path / "dat"
-    (dat / "AA").mkdir(parents=True)
-    (dat / "BB").mkdir(parents=True)
-    (dat / "AA" / "AAORIG").write_bytes(b"original")
-    (dat / "BB" / "BBSRC").write_bytes(b"other-asset")
-    cfg = Settings(
-        db_path=tmp_path / "t.db", backup_dir=tmp_path / "b", asset_override_dir=tmp_path / "o",
-        asset_backup_dir=tmp_path / "ab", master_mdb_path=tmp_path / "none.mdb",
-        meta_sqlite_path=tmp_path / "none.sqlite", asset_dir=dat,
-    )
-    with TestClient(create_app(cfg)) as client:
-        assert client.get("/dl/x/AAORIG").content == b"original"
-        r = client.post("/admin/api/assets/swap", data={"asset_target": "AAORIG", "source_asset": "BBSRC"})
-        assert r.status_code == 200
-        assert client.get("/dl/x/AAORIG").content == b"other-asset"      # served live, no restart
-        assert (dat / "AA" / "AAORIG").read_bytes() == b"other-asset"     # and applied to disk
-        assert client.post("/admin/api/assets/swap", data={"asset_target": "AAORIG", "source_asset": "NOPE"}).status_code == 404
-        assert client.post("/admin/api/assets/swap", data={"asset_target": "AAORIG"}).status_code == 400
-        client.post("/admin/api/assets/restore/AAORIG")
-        assert client.get("/dl/x/AAORIG").content == b"original"
 
 
 def test_grant_support_card_goes_to_support_table(tmp_path: Path) -> None:

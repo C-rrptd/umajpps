@@ -42,6 +42,13 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
     active_banner_id = int(get_variable(db_path, "gacha.active_banner_id"))
     active_event_id = int(get_variable(db_path, "event.active_story_event_id"))
     with db_session(db_path) as conn:
+        missing = conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None
+    if missing and viewer_id > 0:
+        # DB reset/restored but the client still holds the old id: KeyError -> HTTP 500 -> client crash
+        from server.services import auth
+
+        auth.signup(db_path, viewer_id=viewer_id)
+    with db_session(db_path) as conn:
         acc = conn.execute(
             "SELECT * FROM accounts WHERE viewer_id = ?",
             (viewer_id,),

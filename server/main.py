@@ -18,7 +18,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import live_swap, stubs
+from server.services import live_swap, readstate, stubs
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -204,6 +204,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             udid=req.get("device_id"),
         )
         snap = player.get_player_snapshot(cfg.db_path, session["viewer_id"], app.state.res_ver, app.state.master)
+        snap.update(readstate.load(cfg.db_path, session["viewer_id"]))
         return _reply(session["viewer_id"], session["sid"], snap, fmt)
 
     @app.post("/umamusume/load/index")
@@ -221,6 +222,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sid = hdr_sid
         _force_tutorial_done(vid)
         snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
+        snap.update(readstate.load(cfg.db_path, vid))
         return _reply(vid, sid, snap, fmt)
 
     def _full(endpoint: str, data: dict) -> dict:
@@ -231,7 +233,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/read_info/index")
     async def read_info_index(request: Request) -> Response:
         req, fmt = await _parse(request)
-        return _reply(int(req.get("viewer_id", 0)), req.get("sid", ""), _full("read_info/index", {"home_poster_data_array": []}), fmt)
+        vid = int(req.get("viewer_id") or request.headers.get("viewerid") or 0)
+        readstate.record(cfg.db_path, vid, req)
+        return _reply(vid, req.get("sid", ""), _full("read_info/index", readstate.load(cfg.db_path, vid)), fmt)
 
     @app.post("/umamusume/present/index")
     @app.post("/present/index")
@@ -257,7 +261,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         active_banner = int(get_variable(cfg.db_path, "gacha.active_banner_id")) or 1
         # Admin "Gacha banner" dropdown: a chosen banner is the only one listed, so the client only loads that banner's assets.
         chosen = int(get_variable(cfg.db_path, "gacha.active_banner_id"))
-        ids = [chosen] if chosen > 0 else (app.state.master.list_active_gacha_ids(int(time.time())) or [active_banner])
+        m = app.state.master
+        now = int(time.time())
+        # Only banners with downloadable assets: the newest regular chara + support banner (ticket/free/old ones make the client fail with a video error).
+        ids = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i] or [active_banner]
+        if chosen > 0:
+            ct = m.gacha_card_type(chosen)
+            other = m.latest_gacha_id(1 if ct == 2 else 2, now) if ct else None
+            ids = [chosen] + ([other] if other else [])
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -308,7 +319,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             scenario_id=int(common.get("scenario_id", 1)),
             seed=int(common.get("seed", cfg.default_seed)),
         )
-        return _reply(vid, req.get("sid", ""), res, fmt)
+        return _reply(vid, req.get("sid", ""), _full("single_mode/start", res), fmt)
 
     @app.post("/umamusume/single_mode/exec_command")
     @app.post("/single_mode/exec_command")

@@ -83,6 +83,35 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def latest_gacha_id(self, card_type: int, now_ts: int) -> int | None:
+        """Newest running regular banner (types 3/5/11/15) of a card type; ticket/free/old banners (1, 2, 13) have no assets."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return None
+        try:
+            r = conn.execute(
+                "SELECT id FROM gacha_data WHERE card_type = ? AND type IN (3, 5, 11, 15) AND start_date <= ? AND end_date >= ? "
+                "ORDER BY start_date DESC, id DESC LIMIT 1",
+                (card_type, now_ts, now_ts),
+            ).fetchone()
+            return int(r[0]) if r else None
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
+
+    def gacha_card_type(self, gacha_id: int) -> int | None:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return None
+        try:
+            r = conn.execute("SELECT card_type FROM gacha_data WHERE id = ?", (gacha_id,)).fetchone()
+            return int(r[0]) if r else None
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
+
     def get_gacha_pool(self, gacha_id: int) -> list[dict[str, Any]]:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:

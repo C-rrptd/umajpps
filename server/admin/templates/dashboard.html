@@ -62,7 +62,7 @@
     <div class="row"><select id="card-kind" onchange="loadCards()"><option value="chara">Trainee</option><option value="support">Support card</option></select>
       <input class="grow" id="card-q" placeholder="Search name or id…" oninput="debounce(loadCards)" />
       <select class="grow" id="card-sel"></select><button class="b" onclick="giveCard()">Grant</button></div>
-    <div class="mute">Support-card grant uses the Gacha slots path; this grants trainees directly.</div>
+    <div class="mute">Support-card grant uses the Gacha slots path; grants trainees or support cards directly.</div>
   </div>
 </section>
 
@@ -203,7 +203,6 @@ async function giveItem(mode) {
 async function loadCards() { const r = await api('GET',`/admin/api/cards?kind=${$('card-kind').value}&q=`+encodeURIComponent($('card-q').value)); if(r) fill($('card-sel'), r.cards, c=>c.id, c=>`${c.name}  (#${c.id}, ★${c.rarity})`); }
 async function giveCard() {
   const vid=$('g-viewer').value, id=Number($('card-sel').value); if(!vid||!id) return toast('Pick a viewer and a card', true);
-  if ($('card-kind').value==='support') return toast('Use Gacha slots for support cards', true);
   if (await api('POST',`/admin/api/accounts/${vid}/cards`,{card_id:id})) toast('Granted');
 }
 

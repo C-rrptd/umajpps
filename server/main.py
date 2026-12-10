@@ -37,6 +37,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.res_ver = cfg.resource_version
     app.include_router(build_admin_router())
 
+    def _append_log(entry: str) -> None:
+        for target in (
+            cfg.db_path.parent / "server_requests.log",
+            Path("C:/Users/C_rrptd/Desktop/umamusume_traffic.log"),
+        ):
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("a", encoding="utf-8") as f:
+                    f.write(entry)
+            except Exception:
+                pass
+
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         import json
@@ -54,7 +66,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if hdr_ver and hdr_ver.strip("0") and request.url.path.startswith("/umamusume"):
             app.state.res_ver = hdr_ver
 
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception:
+            # a raising handler never reached the log below, so crashes (HTTP 500 -> "Communication error") were invisible
+            import traceback
+
+            _append_log(
+                f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S.%f')[:-3]}] "
+                f"{request.method} {request.url.path} -> EXCEPTION\n{traceback.format_exc()}"
+            )
+            raise
 
         # Capture response body for logging
         resp_body = getattr(response, "body", None)
@@ -89,16 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             f"  SEND ({len(raw_req)}B, ct={req_ct}): {_preview(raw_req, req_ct)}\n"
             f"  RECV ({len(resp_body or b'')}B, ct={response.media_type or ''}): {_preview(resp_body, response.media_type or '')}\n"
         )
-        for target in (
-            cfg.db_path.parent / "server_requests.log",
-            Path("C:/Users/C_rrptd/Desktop/umamusume_traffic.log"),
-        ):
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("a", encoding="utf-8") as f:
-                    f.write(entry)
-            except Exception:
-                pass
+        _append_log(entry)
         return response
 
     async def _parse(request: Request) -> tuple[dict[str, Any], str]:
@@ -470,7 +483,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
         if data is None:
-            stubs.note_unhandled(cfg.db_path, endpoint, req)
+            try:
+                stubs.note_unhandled(cfg.db_path, endpoint, req)
+            except Exception:  # bookkeeping only (e.g. "database is locked"); the game still needs its ack
+                pass
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json")
             if data is None:
                 data = stubs.KNOWN.get(endpoint, {})

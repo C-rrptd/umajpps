@@ -54,14 +54,28 @@ def test_multi_banner_list_movie_first_and_extras(tmp_path: Path) -> None:
         m.running_gacha_with_movie = lambda now, limit=8: [333, 222]
         c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "999"})  # chosen, no movie
         c.put("/admin/api/gacha/extra-banners", json={"ids": [222, 444]})
-        assert _ids(c) == [222, 333, 999, 444]  # movie banners first, no-movie (chosen/extra) last, deduped
+        assert _ids(c) == [222, 333]  # no-movie banners (chosen 999, extra 444) are dropped: switching to one = "video load failed"
+
+
+def test_banner_without_local_movie_file_is_not_listed(tmp_path: Path, monkeypatch) -> None:
+    from server.services import assets
+
+    (tmp_path / "dat").mkdir()
+    with _client(tmp_path, ["movie/m/gacha/222/a.usm", "movie/m/gacha/333/a.usm"]) as c:
+        c.app.state.master.running_gacha_with_movie = lambda now, limit=8: []
+        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
+        c.put("/admin/api/gacha/extra-banners", json={"ids": [333]})
+        monkeypatch.setattr(assets, "playable_gacha_ids", lambda m, d: {222})  # 333 is in the manifest but not downloaded
+        assert _ids(c) == [222]
+        monkeypatch.setattr(assets, "playable_gacha_ids", lambda m, d: set())
+        assert _ids(c) == [222]  # nothing playable: one banner, so there is nothing to switch to
 
 
 def test_shop_exchange_grants_item_and_item_index_lists_it(tmp_path: Path) -> None:
     import msgpack
     with _client(tmp_path, []) as c:
         m = c.app.state.master
-        m.exchange_row = lambda i: {"item_id": 7, "item_num": 3} if i == 5 else None
+        m.exchange_row = lambda i: {"change_item_category": 11, "change_item_id": 7, "change_item_num": 3, "pay_item_id": 0, "pay_item_num": 0} if i == 5 else None
         m.has_id = lambda t, i: True
         vid = c.post("/umamusume/tool/signup", content=msgpack.packb({"device_id": "x", "name": "t"}),
                      headers={"Content-Type": "application/x-msgpack"})
@@ -70,6 +84,50 @@ def test_shop_exchange_grants_item_and_item_index_lists_it(tmp_path: Path) -> No
         assert r["reward_summary_info"]["add_item_list"] == [{"item_id": 7, "number": 6}]
         assert r["use_item_info"]["item_id"] != 0  # item 0 crashes the client
         assert {"item_id": 7, "number": 6} in c.post("/umamusume/item/index", json={"viewer_id": vid}).json()["data"]["item_list"]
+
+
+def test_exchange_ticket_buys_support_card_and_spends_ticket(tmp_path: Path) -> None:
+    """Real master row 5523002: pay 1x item 356 (SSR exchange ticket), get support card 30002. Old code read item_id/item_num, which item_exchange lacks."""
+    from server.db import db_session
+    from server.services import items
+
+    with _client(tmp_path, []) as c:
+        m = c.app.state.master
+        # signup already grants support 30001 and trainees 100101/100201/100301, so use ids outside that starter set
+        rows = {5523002: {"change_item_category": 51, "change_item_id": 30002, "change_item_num": 1, "pay_item_id": 356, "pay_item_num": 1},
+                5523900: {"change_item_category": 50, "change_item_id": 100401, "change_item_num": 1, "pay_item_id": 356, "pay_item_num": 1}}
+        m.exchange_row = rows.get
+        m.has_id = lambda t, i: True
+        vid = c.post("/umamusume/tool/signup", json={"device_id": "t"}).json()["data_headers"]["viewer_id"]
+        items.grant_item(tmp_path / "t.db", vid, 356, 100)
+
+        def buy(ex: int) -> dict:
+            return c.post("/umamusume/item/exchange", json={"viewer_id": vid, "item_exchange_id": ex, "exchange_num": 1}).json()["data"]
+
+        r = buy(5523002)
+        sc = r["reward_summary_info"]["add_support_card_list"]
+        assert [s["support_card_id"] for s in sc] == [30002] and sc[0]["stock"] == 1
+        assert r["use_item_info"] == {"item_id": 356, "number": 99}  # ticket spent, and it is what the client is told changed
+        r = buy(5523002)  # second copy: stock up, reported as "+1", not as a new card
+        assert r["reward_summary_info"]["add_support_card_list"] == []
+        assert r["reward_summary_info"]["add_support_card_num_array"] == [{"support_card_id": 30002, "number": 1, "item_type": 51}]
+        r = buy(5523900)
+        assert [x["card_id"] for x in r["reward_summary_info"]["add_card_list"]] == [100401]
+        assert r["use_item_info"] == {"item_id": 356, "number": 97}
+        with db_session(tmp_path / "t.db") as conn:
+            assert conn.execute("SELECT stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = 30002", (vid,)).fetchone()[0] == 2
+            assert conn.execute("SELECT 1 FROM user_cards WHERE viewer_id = ? AND card_id = 100401", (vid,)).fetchone()
+
+
+def test_ticket_banner_in_extras_is_not_listed(tmp_path: Path) -> None:
+    """Admin extra 20032 (type 13 ticket banner) was listed and the session died; known ticket banners are dropped, unknown ids (newer master) stay."""
+    with _client(tmp_path, []) as c:
+        m = c.app.state.master
+        m.running_gacha_with_movie = lambda now, limit=8: []
+        m.ticket_gacha_ids = lambda: {20032}
+        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "30486"})  # not in this master: must stay
+        c.put("/admin/api/gacha/extra-banners", json={"ids": [20032, 50255]})
+        assert _ids(c) == [30486, 50255]
 
 
 def test_only_playable_non_stamp_banners_and_fake_movies_quarantined(tmp_path: Path) -> None:

@@ -66,24 +66,51 @@ def _exchange_entries(req: dict[str, Any]) -> list[tuple[int, int]]:
     return out
 
 
+TRAINEE_CARD, SUPPORT_CARD = 50, 51  # item_exchange.change_item_category; every other category except 102 (pieces) is an item_data id
+
+
 def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
-    """item/exchange[_multi] (shop buy): grant the master item_exchange reward. ponytail: purchase is free (cost columns
-    unconfirmed); charge use_item/coin here once the item_exchange cost columns are known."""
-    gained = []
-    for ex, n in _exchange_entries(req):
-        row = master.exchange_row(ex) or {}
-        item, per = int(row.get("item_id") or 0), int(row.get("item_num") or 1)
-        if item and master.has_id("item_data", item):  # cards/cloth rewards need their own tables: skipped
-            grant_item(db_path, viewer_id, item, per * n, "add")
-            gained.append({"item_id": item, "number": per * n})
-    rs = dict(base.get("reward_summary_info") or {})
-    rs["add_item_list"] = gained
+    """item/exchange[_multi] (shop buy). master item_exchange: reward = change_item_category/id/num, price = pay_item_id/num
+    (an exchange ticket such as item 356 for a support card, or a shop coin).
+    shortcut: payment is capped at what is owned (never blocks, never negative); piece rewards (cat 102) and a duplicate
+    trainee card are skipped, add a piece table / conversion if they matter."""
+    now = utc_now_iso()
+    got: dict[str, list[dict[str, Any]]] = {"add_item_list": [], "add_card_list": [], "add_support_card_list": [], "add_support_card_num_array": []}
+    paid = 0
+    with db_session(db_path) as conn:
+        for ex, n in _exchange_entries(req):
+            row = master.exchange_row(ex) or {}
+            cat, cid, num = int(row.get("change_item_category") or 0), int(row.get("change_item_id") or 0), int(row.get("change_item_num") or 1) * n
+            pay, cost = int(row.get("pay_item_id") or 0), int(row.get("pay_item_num") or 0) * n
+            if pay and cost:
+                conn.execute("UPDATE user_items SET number = MAX(0, number - ?) WHERE viewer_id = ? AND item_id = ?", (cost, viewer_id, pay))
+                paid = pay
+            if cid <= 0:
+                continue
+            if cat == SUPPORT_CARD and master.has_id("support_card_data", cid):
+                have = conn.execute("SELECT 1 FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, cid)).fetchone()
+                if have:  # duplicate: stock up, the client shows it as "+N" not as a new card
+                    conn.execute("UPDATE user_support_cards SET stock = stock + ? WHERE viewer_id = ? AND support_card_id = ?", (num, viewer_id, cid))
+                    got["add_support_card_num_array"].append({"support_card_id": cid, "number": num, "item_type": cat})
+                else:
+                    conn.execute("INSERT INTO user_support_cards (viewer_id, support_card_id, stock, possess_time) VALUES (?, ?, ?, ?)", (viewer_id, cid, num, now))
+                    got["add_support_card_list"].append({"viewer_id": viewer_id, "support_card_id": cid, "exp": 0, "limit_break_count": 0,
+                                                         "favorite_flag": 0, "stock": num, "possess_time": now})
+            elif cat == TRAINEE_CARD and master.has_id("card_data", cid):
+                rarity = master.valid_card_rarity(cid, 3)
+                if conn.execute("INSERT OR IGNORE INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at) VALUES (?, ?, ?, 1, ?)",
+                                (viewer_id, cid, rarity, now)).rowcount:
+                    got["add_card_list"].append({"card_id": cid, "rarity": rarity, "talent_level": 1, "skill_data_array": [], "create_time": now})
+            elif cat not in (TRAINEE_CARD, SUPPORT_CARD, 102) and master.has_id("item_data", cid):
+                conn.execute("INSERT INTO user_items (viewer_id, item_id, number) VALUES (?, ?, ?) "
+                             "ON CONFLICT(viewer_id, item_id) DO UPDATE SET number = MIN(2000000000, number + excluded.number)", (viewer_id, cid, num))
+                got["add_item_list"].append({"item_id": cid, "number": num})
+    rs = {**(base.get("reward_summary_info") or {}), **got}
     out = {**base, "reward_summary_info": rs}
-    # Schema default use_item_info is item 0: the client looks it up in master and dies. Report a real item (cost item if findable).
-    cost = _cost_item(req, master, [e[0] for e in _exchange_entries(req)])
+    # Schema default use_item_info is item 0: the client looks it up in master and dies. Report a real item (the price item if there is one).
     with db_session(db_path) as conn:
         owned = [r["item_id"] for r in conn.execute("SELECT item_id FROM user_items WHERE viewer_id = ? ORDER BY number DESC", (viewer_id,))]
-    use = cost or (gained[0]["item_id"] if gained else 0) or (owned[0] if owned else 0)
+    use = paid or (got["add_item_list"][0]["item_id"] if got["add_item_list"] else 0) or (owned[0] if owned else 0)
     if use:
         with db_session(db_path) as conn:
             r = conn.execute("SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, use)).fetchone()
@@ -93,22 +120,6 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
         else:
             out["use_item_info"] = one
     return out
-
-
-def _cost_item(req: dict[str, Any], master: Any, exchange_ids: list[int]) -> int:
-    """Cost item id: request key like use_item_id/cost_item_id first, else a cost-ish item column of the item_exchange row. Unconfirmed names."""
-    import re
-
-    pat = re.compile(r"(use|cost|pay|spend).*item.*id|item.*(use|cost|pay|spend).*id")
-    for k, v in req.items():
-        if isinstance(v, int) and v > 0 and pat.search(k):
-            return v
-    for ex in exchange_ids:
-        row = master.exchange_row(ex) or {}
-        for k, v in row.items():
-            if isinstance(v, int) and v > 0 and pat.search(k):
-                return v
-    return 0
 
 
 def live_state(db_path: Path, viewer_id: int) -> dict[str, Any]:

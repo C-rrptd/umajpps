@@ -160,6 +160,18 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def ticket_gacha_ids(self) -> set[int]:
+        """Ticket/free banners (types 1, 2, 13) have no assets and hang the client (seen: listing 20032 killed the session)."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return set()
+        try:
+            return {int(r[0]) for r in conn.execute("SELECT id FROM gacha_data WHERE type IN (1, 2, 13)")}
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
+
     def stampsheet_gacha_ids(self) -> set[int]:
         """Stamp-sheet banners hang the client (we send no sheet data).
         ponytail: table name not confirmed against a real master.mdb; matches any gacha*stamp* table with gacha_id."""

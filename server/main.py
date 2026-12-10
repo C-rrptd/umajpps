@@ -281,18 +281,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Admin pick + admin extras + every running banner (chara/support/paid) whose intro movie is in the manifest.
         want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + m.running_gacha_with_movie(now, 100)))
         movies = m.gacha_movie_ids()
-        # A banner without a movie ends in "video load failed" the moment the client shows it: list those last so the first screen is safe.
-        ids = ([i for i in want if i in movies] + [i for i in want if i not in movies]) if movies else want
+        # A banner without a movie ends in "video load failed -> back to title" the moment the client switches to it: never list one
+        # next to a banner that works. If none has a movie, list only the first (nothing to switch to).
+        ids = ([i for i in want if i in movies] or want[:1]) if movies else want
         if not ids:  # no running-banner data: newest chara/support banner, movie one first
             cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
-        stamp = m.stampsheet_gacha_ids()
+        stamp = m.stampsheet_gacha_ids() | m.ticket_gacha_ids()  # also drops admin "extra" ticket banners, which bypass the type filters above
         ids = [i for i in ids if i not in stamp]
         if cfg.asset_dir.is_dir() and movies:  # list only banners the client can actually play
             playable = assets.playable_gacha_ids(m, cfg.asset_dir) - stamp
             # fallback stays on regular types: ticket/free banners hang the client
-            ids = [i for i in ids if i in playable] or sorted(playable & m.regular_gacha_ids(), reverse=True) or ids
-        ids = ids[:10]
+            # movie in manifest but file not on disk fails the same way: nothing playable -> one banner only, no switching
+            ids = [i for i in ids if i in playable] or sorted(playable & m.regular_gacha_ids(), reverse=True) or ids[:1]
+        ids = ids[:10] or [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i] or [1]  # an empty list crashes the client
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]

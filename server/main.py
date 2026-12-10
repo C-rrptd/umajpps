@@ -271,19 +271,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         req, fmt = await _parse(request)
         schema_path = cfg.db_path.parent / "response_schema.json"
-        active_banner = int(get_variable(cfg.db_path, "gacha.active_banner_id")) or 1
-        # Admin "Gacha banner" dropdown: a chosen banner is the only one listed, so the client only loads that banner's assets.
         chosen = int(get_variable(cfg.db_path, "gacha.active_banner_id"))
         m = app.state.master
         now = int(time.time())
-        # Only banners with downloadable assets: the newest regular chara + support banner (ticket/free/old ones make the client fail with a video error).
-        cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
-        # One banner only (a second one -> swipe -> its movie is missing -> "video load failed"), preferring one whose movie exists in the manifest.
+        # Admin pick + admin extras + every running banner (chara/support/paid) whose intro movie is in the manifest.
+        want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + m.running_gacha_with_movie(now)))
         movies = m.gacha_movie_ids()
-        ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else active_banner)]
-        if chosen > 0:
-            # Only the chosen banner: listing a second one made the client swipe to a banner whose movie it never downloaded -> "video load failed" -> title.
-            ids = [chosen]
+        # A banner without a movie ends in "video load failed" the moment the client shows it: list those last so the first screen is safe.
+        ids = ([i for i in want if i in movies] + [i for i in want if i not in movies]) if movies else want
+        if not ids:  # no running-banner data: newest chara/support banner, movie one first
+            cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
+            ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
+        ids = ids[:10]
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -482,6 +481,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _reply(vid, sid, {"user_info": ui}, fmt)
         # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
+        if data is None and endpoint == "item/index":
+            data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
+        elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):
+            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            data = items.exchange(cfg.db_path, app.state.master, _vid(req), req, base)
         if data is None:
             try:
                 stubs.note_unhandled(cfg.db_path, endpoint, req)

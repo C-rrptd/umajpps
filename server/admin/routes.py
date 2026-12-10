@@ -10,7 +10,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from server.db import backup_db, restore_db
-from server.services import assets, player, variables
+from server.services import assets, gacha, player, variables
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
 
@@ -57,6 +57,7 @@ def build_admin_router() -> APIRouter:
             "accounts": player.list_accounts(settings.db_path),
             "active_viewer_id": int(variables.get_variable(settings.db_path, "account.active_viewer_id")),
             "active_banner_id": int(variables.get_variable(settings.db_path, "gacha.active_banner_id")),
+            "extra_banner_ids": gacha.get_extra_ids(settings.db_path),
             "active_event_id": int(variables.get_variable(settings.db_path, "event.active_story_event_id")),
             "banners": [{**b, "has_movie": b["id"] in movies if movies else None} for b in master.list_gacha_banners(limit=150)],
             "events": master.list_story_events(limit=100),

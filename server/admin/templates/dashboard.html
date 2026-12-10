@@ -130,6 +130,8 @@
 <section id="t-system">
   <div class="card"><h2>Banner &amp; event</h2>
     <div class="row"><span class="mute">Gacha banner</span><select id="banner-select" class="grow"></select><button class="b" onclick="setVarSel('gacha.active_banner_id','banner-select')">Set</button></div>
+    <div class="row"><span class="mute">Extra banner ids</span><input id="extra-banners" class="grow" placeholder="e.g. 30486, 20032 (comma separated; ⚠ = no movie)" /><button class="b" onclick="saveExtraBanners()">Save</button></div>
+    <div class="mute">Gacha lists: your pick + extras + every running banner (chara / support / paid) that has an intro movie. Banners without a movie are listed last.</div>
     <div class="row"><span class="mute">Story event</span><select id="event-select" class="grow"></select><button class="b" onclick="setVarSel('event.active_story_event_id','event-select')">Set</button></div></div>
   <div class="card"><h2>Game variables</h2><div class="tbl"><table id="vars"><thead><tr><th>Key</th><th>Value</th><th>Range</th><th></th></tr></thead><tbody></tbody></table></div></div>
   <div class="card"><h2>Backups</h2><div class="row"><button class="b" onclick="api('POST','/admin/api/backups').then(load)">Create backup</button></div><div id="backups"></div></div>
@@ -187,6 +189,7 @@ async function load() {
   fill(gv, d.accounts, a=>a.viewer_id, a=>`${a.viewer_id} — ${a.name}`);
   gv.value = prev || (d.active_viewer_id>0 ? d.active_viewer_id : (d.accounts.at(-1)||{}).viewer_id);
   fill($('banner-select'), [{id:0,name:'Default'},...d.banners], b=>b.id, b=>`[${b.id}] ${b.name}${b.has_movie===false?'  ⚠ no movie (may crash)':''}`); $('banner-select').value=d.active_banner_id;
+  $('extra-banners').value = (d.extra_banner_ids||[]).join(', ');
   fill($('event-select'), [{id:0,name:'None'},...d.events], b=>b.id, b=>`[${b.id}] ${b.name}`); $('event-select').value=d.active_event_id;
   const vb = $('vars').tBodies[0]; vb.replaceChildren();
   for (const v of d.variables) { const i = el('input',{value:v.current_value});
@@ -217,6 +220,10 @@ async function giveCard() {
 }
 
 /* ---------- gacha ---------- */
+async function saveExtraBanners() {
+  const ids = $('extra-banners').value.split(',').map(x => parseInt(x, 10)).filter(x => x > 0);
+  if (await api('PUT', '/admin/api/gacha/extra-banners', {ids})) toast('Saved — reopen the gacha screen');
+}
 const KINDS = ['trainee', 'support'], slotInputs = {trainee: [], support: []};
 function buildSlots(kind) {
   const g = $('slots-' + kind); g.replaceChildren(); slotInputs[kind] = [];

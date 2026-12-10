@@ -115,6 +115,35 @@ class MasterDataStore:
             conn.close()
         return {int(m.group(1)) for n in names if (m := re.match(r"movie/m/gacha/(\d+)/", n))}
 
+    def running_gacha_with_movie(self, now_ts: int, limit: int = 8) -> list[int]:
+        """Running banners (any type: chara, support, paid...) whose intro movie is in the manifest, newest first."""
+        movies = self.gacha_movie_ids()
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None or not movies:
+            return []
+        try:
+            rows = conn.execute(
+                "SELECT id FROM gacha_data WHERE start_date <= ? AND end_date >= ? ORDER BY start_date DESC, id DESC",
+                (now_ts, now_ts),
+            ).fetchall()
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+        return [int(r[0]) for r in rows if int(r[0]) in movies][:limit]
+
+    def exchange_row(self, exchange_id: int) -> dict[str, Any] | None:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return None
+        try:
+            r = conn.execute("SELECT * FROM item_exchange WHERE id = ?", (exchange_id,)).fetchone()
+            return dict(r) if r else None
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
+
     def gacha_card_type(self, gacha_id: int) -> int | None:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:

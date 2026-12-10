@@ -48,6 +48,39 @@ def _req_item(req: dict[str, Any]) -> tuple[int, int]:
     return item, max(1, num)
 
 
+def list_items(db_path: Path, viewer_id: int) -> list[dict[str, int]]:
+    with db_session(db_path) as conn:
+        return [{"item_id": r["item_id"], "number": r["number"]}
+                for r in conn.execute("SELECT item_id, number FROM user_items WHERE viewer_id = ? ORDER BY item_id", (viewer_id,))]
+
+
+def _exchange_entries(req: dict[str, Any]) -> list[tuple[int, int]]:
+    """(exchange_id, count) pairs. Key names are unconfirmed, so: a list of dicts = multi, else the request itself."""
+    lists = [v for v in req.values() if isinstance(v, list) and v and isinstance(v[0], dict)]
+    out = []
+    for r in lists[0] if lists else [req]:
+        ex = next((int(v) for k, v in r.items() if isinstance(v, int) and "exchange" in k and k.endswith("id")), 0)
+        n = next((int(v) for k, v in r.items() if isinstance(v, int) and ("num" in k or "count" in k)), 1)
+        if ex:
+            out.append((ex, max(1, n)))
+    return out
+
+
+def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    """item/exchange[_multi] (shop buy): grant the master item_exchange reward. ponytail: purchase is free (cost columns
+    unconfirmed); charge use_item/coin here once the item_exchange cost columns are known."""
+    gained = []
+    for ex, n in _exchange_entries(req):
+        row = master.exchange_row(ex) or {}
+        item, per = int(row.get("item_id") or 0), int(row.get("item_num") or 1)
+        if item and master.has_id("item_data", item):  # cards/cloth rewards need their own tables: skipped
+            grant_item(db_path, viewer_id, item, per * n, "add")
+            gained.append({"item_id": item, "number": per * n})
+    rs = dict(base.get("reward_summary_info") or {})
+    rs["add_item_list"] = gained
+    return {**base, "reward_summary_info": rs}
+
+
 def live_state(db_path: Path, viewer_id: int) -> dict[str, Any]:
     with db_session(db_path) as conn:
         acc = conn.execute("SELECT coin, fcoin, tp, rp FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone()

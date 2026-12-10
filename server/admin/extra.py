@@ -90,6 +90,11 @@ def register_extra(router: APIRouter) -> None:
         gacha.save_slots(S(request).db_path, body.slots, body.change_all, body.kind)
         return {"status": "saved"}
 
+    @router.put("/api/gacha/extra-banners")
+    def put_extra_banners(body: dict[str, Any], request: Request) -> dict[str, str]:
+        gacha.set_extra_ids(S(request).db_path, [int(i) for i in body.get("ids", []) if int(i) > 0])
+        return {"status": "saved"}
+
     @router.get("/api/live")
     def live_state(request: Request) -> dict[str, Any]:
         names = request.app.state.master._names(6)

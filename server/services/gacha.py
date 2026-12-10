@@ -35,6 +35,18 @@ def save_slots(db_path: Path, slots: list[int], change_all: bool, kind: str = "t
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, "1" if change_all else "0"))
 
 
+def get_extra_ids(db_path: Path) -> list[int]:
+    with db_session(db_path) as conn:
+        r = conn.execute("SELECT value FROM admin_kv WHERE key = 'gacha.extra_ids'").fetchone()
+    return [int(x) for x in (r["value"] if r else "").replace(" ", "").split(",") if x.isdigit()]
+
+
+def set_extra_ids(db_path: Path, ids: list[int]) -> None:
+    with db_session(db_path) as conn:
+        conn.execute("INSERT INTO admin_kv (key, value) VALUES ('gacha.extra_ids', ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (",".join(str(i) for i in ids),))
+
+
 def exec_gacha(
     db_path: Path,
     master: MasterDataStore,

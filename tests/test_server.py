@@ -303,3 +303,29 @@ def test_admin_rejects_ids_missing_from_master(tmp_path: Path) -> None:
         assert client.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 999999999}).status_code == 400
         assert client.post(f"/admin/api/accounts/{vid}/items", json={"item_id": 999999999, "amount": 1}).status_code == 400
         assert client.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30013}).status_code == 200
+
+
+def test_item_replies_carry_live_state_and_gacha_lists_only_chosen(tmp_path: Path) -> None:
+    import shutil
+
+    shutil.copy(Path(__file__).parent.parent / "data" / "response_schema.json", tmp_path)
+    with _make_client(tmp_path) as client:
+        vid = client.post("/umamusume/tool/signup", json={"device_id": "u-3"}).json()["data_headers"]["viewer_id"]
+        client.post(f"/admin/api/accounts/{vid}/items", json={"item_id": 356, "amount": 5})
+        client.put(f"/admin/api/accounts/{vid}/currency", json={"tp": 3})
+
+        # schema default is max_tp 0 -> client divides by zero
+        r = client.post("/umamusume/item/use_recovery_item", json={"viewer_id": vid, "item_id": 356, "num": 2}).json()["data"]
+        assert r["tp_info"]["max_tp"] == 100 and r["tp_info"]["current_tp"] == 100 and r["rp_info"]["max_rp"] == 5
+        snap = client.post("/umamusume/load/index", json={"viewer_id": vid}).json()["data"]
+        assert {"item_id": 356, "number": 3} in snap["item_list"]
+
+        # shop exchange: balance not wiped, item 0 not reported
+        ex = client.post("/umamusume/item/exchange", json={"viewer_id": vid, "item_id": 356}).json()["data"]
+        assert ex["coin_info"]["fcoin"] > 0
+        assert ex["use_item_info"] == {"item_id": 356, "number": 3}
+
+        # only the chosen banner is listed (a second one crashed the client on switch)
+        client.put("/admin/api/variables/gacha.active_banner_id", json={"value": "30486"})
+        gi = client.post("/umamusume/gacha/index", json={"viewer_id": vid}).json()["data"]["gacha_info_list"]
+        assert [g["id"] for g in gi] == [30486]

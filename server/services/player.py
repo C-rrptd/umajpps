@@ -89,12 +89,14 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             ).fetchall()
         ]
 
+        known_items = master.item_ids() if master is not None else set()  # unknown id -> client NRE at login
         items = [
             {"item_id": r["item_id"], "number": r["number"]}
             for r in conn.execute(
                 "SELECT * FROM user_items WHERE viewer_id = ? ORDER BY item_id",
                 (viewer_id,),
             ).fetchall()
+            if not known_items or r["item_id"] in known_items
         ]
 
         trained = [

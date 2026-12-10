@@ -18,7 +18,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import live_swap, readstate, stubs
+from server.services import items, live_swap, readstate, stubs
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -266,9 +266,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Only banners with downloadable assets: the newest regular chara + support banner (ticket/free/old ones make the client fail with a video error).
         ids = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i] or [active_banner]
         if chosen > 0:
-            ct = m.gacha_card_type(chosen)
-            other = m.latest_gacha_id(1 if ct == 2 else 2, now) if ct else None
-            ids = [chosen] + ([other] if other else [])
+            # Only the chosen banner: listing a second one made the client swipe to a banner whose movie it never downloaded -> "video load failed" -> title.
+            ids = [chosen]
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -417,6 +416,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         cache.write_bytes(r.content)
         return Response(content=r.content, media_type="application/octet-stream")
 
+    def _vid(req: dict[str, Any]) -> int:
+        """The account the client is shown (admin 'Play as'), else the id it sent."""
+        active = int(get_variable(cfg.db_path, "account.active_viewer_id"))
+        return active if active > 0 else int(req.get("viewer_id", 0))
+
+    @app.post("/umamusume/item/use_recovery_item")
+    @app.post("/item/use_recovery_item")
+    async def item_use_recovery(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = _vid(req)
+        res = items.use_recovery(cfg.db_path, vid, req)
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), _full("item/use_recovery_item", res), fmt)
+
     @app.post("/umamusume/tutorial/skip")
     @app.post("/tutorial/skip")
     async def tutorial_skip(request: Request) -> Response:
@@ -459,6 +471,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json")
             if data is None:
                 data = stubs.KNOWN.get(endpoint, {})
+        data = items.overlay(cfg.db_path, _vid(req), data, req)
         return _reply(vid, sid, data, fmt, result_code=1)
 
     return app

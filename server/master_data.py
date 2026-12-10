@@ -358,10 +358,23 @@ class MasterDataStore:
                 break
         return out
 
+    def item_ids(self) -> set[int]:
+        """All item_data ids; empty when master.mdb is missing (cannot judge)."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return set()
+        try:
+            return {int(r[0]) for r in conn.execute("SELECT id FROM item_data")}
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
+
     def find_money_item_ids(self) -> list[int]:
         # exact names only: substring matching also hit ~20 chocolates and GOLD coins (e.g. ゴールドシップの手作りチョコ)
         keys = {"お金", "ゴールド", "マニー", "Money", "Gold"}
-        return [i for i, n in self._names(23).items() if n.strip() in keys]
+        known = self.item_ids()  # a name without an item_data row would make the client NRE at login
+        return [i for i, n in self._names(23).items() if n.strip() in keys and (not known or i in known)]
 
     def search_cards(self, q: str = "", kind: str = "chara", limit: int = 60) -> list[dict[str, Any]]:
         charas = self._names(6)

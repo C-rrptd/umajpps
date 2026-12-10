@@ -411,6 +411,23 @@ function installHooks(mod) {
         console.warn("[umaps] il2cpp_raise_exception not available");
     }
 
+    // 11b. How does the process die? The il2cpp_raise_exception hook above misses runtime-raised NullReference / KeyNotFound
+    // (IL2CPP raises those internally). An unhandled one ends in abort/terminate with the managed frames still on the stack.
+    const deathBt = (ctx) => Thread.backtrace(ctx, Backtracer.FUZZY).slice(0, 40).map((a) => resolveAddr(a)).join("\n    <- ");
+    Process.setExceptionHandler((d) => {
+        console.error(`[umaps] NATIVE EXCEPTION ${d.type} @ ${resolveAddr(d.address)} mem=${JSON.stringify(d.memory || null)}\n    ${deathBt(d.context)}`);
+        return false;
+    });
+    for (const [modName, fnName] of [
+        ["ucrtbase.dll", "abort"], ["ucrtbase.dll", "terminate"], ["ucrtbase.dll", "_exit"], ["ucrtbase.dll", "exit"],
+        ["vcruntime140.dll", "terminate"], ["kernel32.dll", "ExitProcess"], ["kernel32.dll", "TerminateProcess"],
+        ["kernelbase.dll", "RaiseFailFastException"], ["kernel32.dll", "RaiseFailFastException"],
+    ]) {
+        const m = Process.findModuleByName(modName);
+        const p = m && m.findExportByName(fnName);
+        if (p) Interceptor.attach(p, { onEnter() { console.error(`[umaps] DEATH ${modName}!${fnName}\n    ${deathBt(this.context)}`); } });
+    }
+
     // 12. Log WorkMainStoryData.Setup exit so we know if it returned or threw
     const pMsSetup = resolveMethod("umamusume.dll", "Gallop", "WorkMainStoryData", "Setup", 1);
     if (pMsSetup) {

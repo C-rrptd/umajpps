@@ -148,17 +148,6 @@ class MasterDataStore:
         rows.sort(key=lambda r: -int((re.match(r"movie/m/gacha/(\d+)/", r["n"]) or [0, 0])[1]))
         return rows
 
-    def exchange_ids(self) -> list[int]:
-        conn = self._connect_ro(self.master_mdb_path)
-        if conn is None:
-            return []
-        try:
-            return [int(r[0]) for r in conn.execute("SELECT id FROM item_exchange ORDER BY id")]
-        except sqlite3.Error:
-            return []
-        finally:
-            conn.close()
-
     def exchange_row(self, exchange_id: int) -> dict[str, Any] | None:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:

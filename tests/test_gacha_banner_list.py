@@ -72,7 +72,7 @@ def test_shop_exchange_grants_item_and_item_index_lists_it(tmp_path: Path) -> No
         assert {"item_id": 7, "number": 6} in c.post("/umamusume/item/index", json={"viewer_id": vid}).json()["data"]["item_list"]
 
 
-def test_missing_gacha_movie_gets_donor_and_show_exchange_is_filled(tmp_path: Path) -> None:
+def test_missing_gacha_movie_gets_donor(tmp_path: Path) -> None:
     from server.master_data import MasterDataStore
     from server.services import assets
 
@@ -89,7 +89,10 @@ def test_missing_gacha_movie_gets_donor_and_show_exchange_is_filled(tmp_path: Pa
     assert assets.fill_gacha_movies(m, dat, tmp_path / "cache", [222]) == 1
     assert (dat / "AA" / "AAAA").read_bytes() == b"movie-bytes"
     assert assets.fill_gacha_movies(m, dat, tmp_path / "cache", [222]) == 0  # already there
-    m.exchange_ids = lambda: [4, 9]
-    from server.services import items
-    r = items.show_exchange(m, {"limit_list": []})
-    assert r["release_id_array"] == [4, 9] and r["limit_list"][1] == {"item_exchange_id": 9, "exchange_count": 0}
+
+
+def test_show_exchange_keeps_release_list_empty(tmp_path: Path) -> None:
+    # A non-empty release_id_array opens DialogItemExchangeSatisfyConditionList, whose Setup throws ArgumentNullException (client trace).
+    with _client(tmp_path, []) as c:
+        d = c.post("/umamusume/item/show_exchange", json={"viewer_id": 1}).json()["data"]
+        assert d.get("release_id_array", []) == []

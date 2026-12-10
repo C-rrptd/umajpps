@@ -48,13 +48,6 @@ def _req_item(req: dict[str, Any]) -> tuple[int, int]:
     return item, max(1, num)
 
 
-def show_exchange(master: Any, base: dict[str, Any]) -> dict[str, Any]:
-    """item/show_exchange: the shop screen joins master item_exchange rows with limit_list / release_id_array; an empty list
-    for a row it expects crashed the client. ponytail: every exchange listed as released and never used."""
-    ids = master.exchange_ids()
-    return {**base, "limit_list": [{"item_exchange_id": i, "exchange_count": 0} for i in ids], "release_id_array": ids}
-
-
 def list_items(db_path: Path, viewer_id: int) -> list[dict[str, int]]:
     with db_session(db_path) as conn:
         return [{"item_id": r["item_id"], "number": r["number"]}

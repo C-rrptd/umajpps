@@ -413,9 +413,19 @@ function installHooks(mod) {
 
     // 11b. How does the process die? The il2cpp_raise_exception hook above misses runtime-raised NullReference / KeyNotFound
     // (IL2CPP raises those internally). An unhandled one ends in abort/terminate with the managed frames still on the stack.
-    const deathBt = (ctx) => Thread.backtrace(ctx, Backtracer.FUZZY).slice(0, 40).map((a) => resolveAddr(a)).join("\n    <- ");
+    const frames = (ctx) => Thread.backtrace(ctx, Backtracer.FUZZY).slice(0, 40).map((a) => resolveAddr(a));
+    const deathBt = (ctx) => frames(ctx).join("\n    <- ");
+    // IL2CPP raises every managed exception through SEH, so this fires hundreds of times at boot. Print each distinct
+    // managed call chain once (frames that resolve to a Class.Method) and skip pure-native noise and single-step.
+    const seenSig = new Set();
     Process.setExceptionHandler((d) => {
-        console.error(`[umaps] NATIVE EXCEPTION ${d.type} @ ${resolveAddr(d.address)} mem=${JSON.stringify(d.memory || null)}\n    ${deathBt(d.context)}`);
+        if (d.type === "single-step") return false;
+        const fr = frames(d.context), named = fr.filter((f) => !f.startsWith("GA+"));
+        if (!named.length) return false;
+        const sig = d.type + "|" + named.slice(0, 6).join("<");
+        if (seenSig.has(sig) || seenSig.size > 60) return false;
+        seenSig.add(sig);
+        console.error(`[umaps] EXCEPTION ${d.type}\n    ${fr.join("\n    <- ")}`);
         return false;
     });
     for (const [modName, fnName] of [

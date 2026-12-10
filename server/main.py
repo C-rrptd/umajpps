@@ -500,9 +500,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data = stubs.get_db_override(cfg.db_path, endpoint)
         if data is None and endpoint == "item/index":
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
-        elif data is None and endpoint == "item/show_exchange":
-            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
-            data = items.show_exchange(app.state.master, base)
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             try:

@@ -68,4 +68,5 @@ def test_shop_exchange_grants_item_and_item_index_lists_it(tmp_path: Path) -> No
         vid = msgpack.unpackb(vid.content, raw=False)["data_headers"]["viewer_id"]
         r = c.post("/umamusume/item/exchange", json={"viewer_id": vid, "item_exchange_id": 5, "exchange_num": 2}).json()["data"]
         assert r["reward_summary_info"]["add_item_list"] == [{"item_id": 7, "number": 6}]
+        assert r["use_item_info"]["item_id"] != 0  # item 0 crashes the client
         assert {"item_id": 7, "number": 6} in c.post("/umamusume/item/index", json={"viewer_id": vid}).json()["data"]["item_list"]

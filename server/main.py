@@ -485,6 +485,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            try:
+                stubs.note_unhandled(cfg.db_path, endpoint, req)  # shows the request keys in the Endpoints tab
+            except Exception:
+                pass
             data = items.exchange(cfg.db_path, app.state.master, _vid(req), req, base)
         if data is None:
             try:

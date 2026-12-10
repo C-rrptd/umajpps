@@ -78,7 +78,37 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
             gained.append({"item_id": item, "number": per * n})
     rs = dict(base.get("reward_summary_info") or {})
     rs["add_item_list"] = gained
-    return {**base, "reward_summary_info": rs}
+    out = {**base, "reward_summary_info": rs}
+    # Schema default use_item_info is item 0: the client looks it up in master and dies. Report a real item (cost item if findable).
+    cost = _cost_item(req, master, [e[0] for e in _exchange_entries(req)])
+    with db_session(db_path) as conn:
+        owned = [r["item_id"] for r in conn.execute("SELECT item_id FROM user_items WHERE viewer_id = ? ORDER BY number DESC", (viewer_id,))]
+    use = cost or (gained[0]["item_id"] if gained else 0) or (owned[0] if owned else 0)
+    if use:
+        with db_session(db_path) as conn:
+            r = conn.execute("SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, use)).fetchone()
+        one = {"item_id": use, "number": r["number"] if r else 0}
+        if "use_item_info_array" in out:
+            out["use_item_info_array"] = [one]
+        else:
+            out["use_item_info"] = one
+    return out
+
+
+def _cost_item(req: dict[str, Any], master: Any, exchange_ids: list[int]) -> int:
+    """Cost item id: request key like use_item_id/cost_item_id first, else a cost-ish item column of the item_exchange row. Unconfirmed names."""
+    import re
+
+    pat = re.compile(r"(use|cost|pay|spend).*item.*id|item.*(use|cost|pay|spend).*id")
+    for k, v in req.items():
+        if isinstance(v, int) and v > 0 and pat.search(k):
+            return v
+    for ex in exchange_ids:
+        row = master.exchange_row(ex) or {}
+        for k, v in row.items():
+            if isinstance(v, int) and v > 0 and pat.search(k):
+                return v
+    return 0
 
 
 def live_state(db_path: Path, viewer_id: int) -> dict[str, Any]:

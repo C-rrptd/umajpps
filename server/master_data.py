@@ -115,15 +115,15 @@ class MasterDataStore:
             conn.close()
         return {int(m.group(1)) for n in names if (m := re.match(r"movie/m/gacha/(\d+)/", n))}
 
-    def running_gacha_with_movie(self, now_ts: int, limit: int = 8) -> list[int]:
-        """Running banners (any type: chara, support, paid...) whose intro movie is in the manifest, newest first."""
+    def running_gacha_with_movie(self, now_ts: int, limit: int = 6) -> list[int]:
+        """Running regular banners (types 3/5/11/15; stamp-sheet/ticket/free types need extra client data and hang) with a manifest movie, newest first."""
         movies = self.gacha_movie_ids()
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None or not movies:
             return []
         try:
             rows = conn.execute(
-                "SELECT id FROM gacha_data WHERE start_date <= ? AND end_date >= ? ORDER BY start_date DESC, id DESC",
+                "SELECT id FROM gacha_data WHERE type IN (3, 5, 11, 15) AND start_date <= ? AND end_date >= ? ORDER BY start_date DESC, id DESC",
                 (now_ts, now_ts),
             ).fetchall()
         except sqlite3.Error:

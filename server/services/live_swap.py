@@ -19,14 +19,20 @@ from server.services import assets
 
 # chr1001_00_..., bdy1001_..., hed1001_..., voi_1001, /1001/, snd_voi_live_1001_xx
 _ID_PAT = re.compile(r"(?<![0-9])(1[0-9]{3}|9[0-9]{3})(?:[0-9]{2})?(?![0-9])")
+# Live voices are sound/l/<song>/..._chara_<id>_NN and the song id can equal a chara id, so only the chara_ token counts.
+_LIVE_VOICE = re.compile(r"(?<=chara_)(\d{4})(?=_)")
 SEEN: "OrderedDict[int, dict[str, Any]]" = OrderedDict()
+
+
+def _ids(name: str) -> list[int]:
+    pat = _LIVE_VOICE if name.startswith("sound/l/") else _ID_PAT
+    return [int(m.group(1)) for m in pat.finditer(name)]
 
 
 def note_seen(name: str, charas: dict[int, str]) -> None:
     if not any(k in name for k in ("chara", "chr", "bdy", "hed", "sound", "live", "voi")):
         return
-    for m in _ID_PAT.finditer(name):
-        cid = int(m.group(1))
+    for cid in _ids(name):
         if charas and cid not in charas:
             continue
         SEEN[cid] = {"id": cid, "name": charas.get(cid, ""), "asset": name, "t": time.time()}
@@ -64,10 +70,10 @@ def rewrite_name(name: str, swaps: dict[int, int]) -> str:
         cid = int(m.group(1))
         return str(swaps[cid]) + m.group(0)[len(m.group(1)):] if cid in swaps else m.group(0)
 
-    return _ID_PAT.sub(sub, name)
+    return (_LIVE_VOICE if name.startswith("sound/l/") else _ID_PAT).sub(sub, name)
 
 
-def apply_to_disk(db_path: Path, master: Any, asset_dir: Path, override_dir: Path, backup_dir: Path, limit: int = 400) -> dict[str, Any]:
+def apply_to_disk(db_path: Path, master: Any, asset_dir: Path, override_dir: Path, backup_dir: Path, limit: int = 5000) -> dict[str, Any]:
     swaps = get_swaps(db_path)
     done, missing, errors = 0, 0, []
     conn = master._connect_ro(master.meta_sqlite_path)

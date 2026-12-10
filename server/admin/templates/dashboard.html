@@ -68,14 +68,24 @@
 
 <section id="t-gacha">
   <div class="card">
-    <h2>Gacha slots (pull 1–10)</h2>
-    <div class="mute">Type a card id, support card id, or character id (or search by name). 0 = normal random. A 10-pull uses slots 1–10; a single pull uses slot 1.</div>
-    <div class="row"><label><input type="checkbox" id="slot-all" /> Change all: every pull gives the slot 1 card</label>
-      <input id="fill-q" placeholder="Search name to fill…" oninput="debounce(fillList)" class="grow" />
-      <button class="b alt" onclick="fillAll()">Copy slot 1 → all</button></div>
-    <datalist id="card-list"></datalist>
-    <div class="slots" id="slots"></div>
-    <div class="row"><button class="b" onclick="saveSlots()">Save slots</button><button class="b alt" onclick="clearSlots()">Clear all</button><span id="slot-msg" class="mute"></span></div>
+    <h2>Character (trainee) banner slots (pull 1–10)</h2>
+    <div class="mute">Used when the banner gives trainees. Type a trainee card id or a character id (or search by name). 0 = normal random. A 10-pull uses slots 1–10; a single pull uses slot 1.</div>
+    <div class="row"><label><input type="checkbox" id="slot-all-trainee" /> Change all: every pull gives the slot 1 card</label>
+      <input id="fill-q-trainee" placeholder="Search name to fill…" oninput="debounce(()=>fillList('trainee'))" class="grow" />
+      <button class="b alt" onclick="fillAll('trainee')">Copy slot 1 → all</button></div>
+    <datalist id="card-list-trainee"></datalist>
+    <div class="slots" id="slots-trainee"></div>
+    <div class="row"><button class="b" onclick="saveSlots('trainee')">Save trainee slots</button><button class="b alt" onclick="clearSlots('trainee')">Clear all</button></div>
+  </div>
+  <div class="card">
+    <h2>Support card banner slots (pull 1–10)</h2>
+    <div class="mute">Used when the banner gives support cards. Type a support card id (or search by name). 0 = normal random. A 10-pull uses slots 1–10; a single pull uses slot 1.</div>
+    <div class="row"><label><input type="checkbox" id="slot-all-support" /> Change all: every pull gives the slot 1 card</label>
+      <input id="fill-q-support" placeholder="Search name to fill…" oninput="debounce(()=>fillList('support'))" class="grow" />
+      <button class="b alt" onclick="fillAll('support')">Copy slot 1 → all</button></div>
+    <datalist id="card-list-support"></datalist>
+    <div class="slots" id="slots-support"></div>
+    <div class="row"><button class="b" onclick="saveSlots('support')">Save support slots</button><button class="b alt" onclick="clearSlots('support')">Clear all</button></div>
   </div>
 </section>
 
@@ -207,29 +217,31 @@ async function giveCard() {
 }
 
 /* ---------- gacha ---------- */
-let slotInputs = [];
-function buildSlots() {
-  const g = $('slots'); g.replaceChildren(); slotInputs = [];
-  for (let i=1;i<=10;i++) { const inp = el('input',{type:'text',placeholder:'0 = random',setAttribute:undefined}); inp.setAttribute('list','card-list'); slotInputs.push(inp);
-    const lab = el('div',{className:'mute',id:'slot-n'+i}); g.append(el('div',{className:'slot'},el('b',{textContent:'Pull '+i}),inp,lab)); }
+const KINDS = ['trainee', 'support'], slotInputs = {trainee: [], support: []};
+function buildSlots(kind) {
+  const g = $('slots-' + kind); g.replaceChildren(); slotInputs[kind] = [];
+  for (let i = 1; i <= 10; i++) { const inp = el('input', {type: 'text', placeholder: '0 = random'}); inp.setAttribute('list', 'card-list-' + kind); slotInputs[kind].push(inp);
+    g.append(el('div', {className: 'slot'}, el('b', {textContent: 'Pull ' + i}), inp, el('div', {className: 'mute', id: `slot-n-${kind}-${i}`}))); }
 }
-async function fillList() {
-  const q = $('fill-q').value; const [a,b] = await Promise.all([api('GET','/admin/api/cards?kind=chara&q='+encodeURIComponent(q)), api('GET','/admin/api/cards?kind=support&q='+encodeURIComponent(q))]);
-  const rows = [...((a||{}).cards||[]), ...((b||{}).cards||[])];
-  $('card-list').replaceChildren(...rows.map(c=>el('option',{value:c.id,label:c.name})));
+async function fillList(kind) {
+  const r = await api('GET', `/admin/api/cards?kind=${kind === 'support' ? 'support' : 'chara'}&q=` + encodeURIComponent($('fill-q-' + kind).value));
+  $('card-list-' + kind).replaceChildren(...((r || {}).cards || []).map(c => el('option', {value: c.id, label: c.name})));
 }
 async function loadSlots() {
-  if (!slotInputs.length) buildSlots(); fillList();
-  const r = await api('GET','/admin/api/gacha/slots'); if(!r) return;
-  r.slots.forEach((v,i)=>{ slotInputs[i].value = v||''; const t=r.resolved[i]; $('slot-n'+(i+1)).textContent = t ? `${t.card_type===1?'Trainee':'Support'} #${t.card_id}` : ''; });
-  $('slot-all').checked = r.change_all;
+  for (const kind of KINDS) {
+    if (!slotInputs[kind].length) buildSlots(kind);
+    fillList(kind);
+    const r = await api('GET', '/admin/api/gacha/slots?kind=' + kind); if (!r) continue;
+    r.slots.forEach((v, i) => { slotInputs[kind][i].value = v || ''; const t = r.resolved[i]; $(`slot-n-${kind}-${i + 1}`).textContent = t ? `${t.card_type === 1 ? 'Trainee' : 'Support'} #${t.card_id}` : ''; });
+    $('slot-all-' + kind).checked = r.change_all;
+  }
 }
-async function saveSlots() {
-  const r = await api('PUT','/admin/api/gacha/slots',{slots:slotInputs.map(i=>Number(i.value)||0),change_all:$('slot-all').checked});
-  if (r) { toast('Gacha slots saved'); loadSlots(); }
+async function saveSlots(kind) {
+  const r = await api('PUT', '/admin/api/gacha/slots', {kind, slots: slotInputs[kind].map(i => Number(i.value) || 0), change_all: $('slot-all-' + kind).checked});
+  if (r) { toast(`${kind} slots saved`); loadSlots(); }
 }
-function fillAll(){ const v=slotInputs[0].value; slotInputs.forEach(i=>i.value=v); }
-function clearSlots(){ slotInputs.forEach(i=>i.value=''); $('slot-all').checked=false; }
+function fillAll(kind) { const v = slotInputs[kind][0].value; slotInputs[kind].forEach(i => i.value = v); }
+function clearSlots(kind) { slotInputs[kind].forEach(i => i.value = ''); $('slot-all-' + kind).checked = false; }
 
 /* ---------- live swap ---------- */
 async function loadLive() {

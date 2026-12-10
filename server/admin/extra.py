@@ -23,6 +23,7 @@ class GoldBody(BaseModel):
 class SlotsBody(BaseModel):
     slots: list[int]
     change_all: bool = False
+    kind: str = "trainee"  # "trainee" | "support"
 
 
 class SwapBody(BaseModel):
@@ -68,22 +69,25 @@ def register_extra(router: APIRouter) -> None:
         return {"charas": request.app.state.master.list_charas()}
 
     @router.get("/api/gacha/slots")
-    def get_slots(request: Request) -> dict[str, Any]:
-        slots, allf = gacha.load_slots(S(request).db_path)
+    def get_slots(request: Request, kind: str = "trainee") -> dict[str, Any]:
+        slots, allf = gacha.load_slots(S(request).db_path, kind)
         master = request.app.state.master
-        names = []
-        for t in slots:
-            r = master.resolve_gacha_target(t) if t else None
-            names.append(r)
-        return {"slots": slots, "change_all": allf, "resolved": names}
+        return {"slots": slots, "change_all": allf, "resolved": [master.resolve_gacha_target(t) if t else None for t in slots]}
 
     @router.put("/api/gacha/slots")
     def put_slots(body: SlotsBody, request: Request) -> dict[str, Any]:
+        if body.kind not in ("trainee", "support"):
+            raise HTTPException(400, "kind must be trainee or support")
         master = request.app.state.master
+        want = 2 if body.kind == "support" else 1
         for t in body.slots:
-            if t and master.resolve_gacha_target(t) is None:
+            r = master.resolve_gacha_target(t) if t else True
+            if r is None:
                 raise HTTPException(400, f"Unknown card/chara id: {t}")
-        gacha.save_slots(S(request).db_path, body.slots, body.change_all)
+            # without master.mdb every id resolves as a trainee, so the type check only makes sense with it
+            if r is not True and master.master_mdb_path.exists() and r["card_type"] != want:
+                raise HTTPException(400, f"Id {t} is a {'trainee' if r['card_type'] == 1 else 'support'} card; this is the {body.kind} set")
+        gacha.save_slots(S(request).db_path, body.slots, body.change_all, body.kind)
         return {"status": "saved"}
 
     @router.get("/api/live")

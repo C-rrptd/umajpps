@@ -12,20 +12,27 @@ from server.master_data import MasterDataStore
 from server.services.variables import get_variable
 
 
-def load_slots(db_path: Path) -> tuple[list[int], bool]:
+def _base(kind: str) -> tuple[int, str]:
+    """Trainee slots are rows 1-10, support slots rows 11-20; each set has its own change-all flag."""
+    return (10, "gacha.slot_all_support") if kind == "support" else (0, "gacha.slot_all")
+
+
+def load_slots(db_path: Path, kind: str = "trainee") -> tuple[list[int], bool]:
+    off, key = _base(kind)
     with db_session(db_path) as conn:
         rows = {r["slot"]: r["target_id"] for r in conn.execute("SELECT slot, target_id FROM gacha_slots")}
-        allf = conn.execute("SELECT value FROM admin_kv WHERE key = 'gacha.slot_all'").fetchone()
-    return [int(rows.get(i, 0)) for i in range(1, 11)], bool(allf and allf["value"] == "1")
+        allf = conn.execute("SELECT value FROM admin_kv WHERE key = ?", (key,)).fetchone()
+    return [int(rows.get(off + i, 0)) for i in range(1, 11)], bool(allf and allf["value"] == "1")
 
 
-def save_slots(db_path: Path, slots: list[int], change_all: bool) -> None:
+def save_slots(db_path: Path, slots: list[int], change_all: bool, kind: str = "trainee") -> None:
+    off, key = _base(kind)
     with db_session(db_path) as conn:
         for i, t in enumerate((list(slots) + [0] * 10)[:10], 1):
             conn.execute("INSERT INTO gacha_slots (slot, target_id) VALUES (?, ?) "
-                         "ON CONFLICT(slot) DO UPDATE SET target_id = excluded.target_id", (i, int(t or 0)))
-        conn.execute("INSERT INTO admin_kv (key, value) VALUES ('gacha.slot_all', ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", ("1" if change_all else "0",))
+                         "ON CONFLICT(slot) DO UPDATE SET target_id = excluded.target_id", (off + i, int(t or 0)))
+        conn.execute("INSERT INTO admin_kv (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, "1" if change_all else "0"))
 
 
 def exec_gacha(
@@ -57,7 +64,9 @@ def exec_gacha(
         bucket = by_rarity.get(rarity) or pool
         return rng.choice(bucket)
 
-    slots, slot_all = load_slots(db_path)
+    # a support banner (card_type 2) uses the support slot set, everything else the trainee set
+    want = 2 if master.gacha_card_type(gacha_id) == 2 else 1
+    slots, slot_all = load_slots(db_path, "support" if want == 2 else "trainee")
     now = utc_now_iso()
     with db_session(db_path) as conn:
         acc = conn.execute(
@@ -91,7 +100,7 @@ def exec_gacha(
             picked = pick_from_rarity(target_rarity)
             forced = slots[0] if slot_all else slots[idx]
             fixed = master.resolve_gacha_target(forced) if forced else None
-            if fixed:
+            if fixed and fixed["card_type"] == want:  # a trainee id in a support slot would hand out the wrong card type
                 picked = {"card_id": fixed["card_id"], "card_type": fixed["card_type"]}
                 target_rarity = max(1, min(3, fixed["rarity"]))
             card_id = int(picked["card_id"])

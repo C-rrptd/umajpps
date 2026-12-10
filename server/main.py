@@ -264,7 +264,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         m = app.state.master
         now = int(time.time())
         # Only banners with downloadable assets: the newest regular chara + support banner (ticket/free/old ones make the client fail with a video error).
-        ids = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i] or [active_banner]
+        cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
+        # One banner only (a second one -> swipe -> its movie is missing -> "video load failed"), preferring one whose movie exists in the manifest.
+        movies = m.gacha_movie_ids()
+        ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else active_banner)]
         if chosen > 0:
             # Only the chosen banner: listing a second one made the client swipe to a banner whose movie it never downloaded -> "video load failed" -> title.
             ids = [chosen]

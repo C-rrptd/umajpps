@@ -100,6 +100,21 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def gacha_movie_ids(self) -> set[int]:
+        """Banner ids with an intro movie (movie/m/gacha/<id>/...) in the manifest; a listed banner without one -> client "video load failed"."""
+        import re
+
+        conn = self._connect_ro(self.meta_sqlite_path)
+        if conn is None:
+            return set()
+        try:
+            names = [r[0] for r in conn.execute("SELECT n FROM a WHERE n LIKE 'movie/m/gacha/%'")]
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
+        return {int(m.group(1)) for n in names if (m := re.match(r"movie/m/gacha/(\d+)/", n))}
+
     def gacha_card_type(self, gacha_id: int) -> int | None:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:

@@ -186,7 +186,7 @@ async function load() {
   const gv = $('g-viewer'), prev = gv.value;
   fill(gv, d.accounts, a=>a.viewer_id, a=>`${a.viewer_id} — ${a.name}`);
   gv.value = prev || (d.active_viewer_id>0 ? d.active_viewer_id : (d.accounts.at(-1)||{}).viewer_id);
-  fill($('banner-select'), [{id:0,name:'Default'},...d.banners], b=>b.id, b=>`[${b.id}] ${b.name}`); $('banner-select').value=d.active_banner_id;
+  fill($('banner-select'), [{id:0,name:'Default'},...d.banners], b=>b.id, b=>`[${b.id}] ${b.name}${b.has_movie===false?'  ⚠ no movie (may crash)':''}`); $('banner-select').value=d.active_banner_id;
   fill($('event-select'), [{id:0,name:'None'},...d.events], b=>b.id, b=>`[${b.id}] ${b.name}`); $('event-select').value=d.active_event_id;
   const vb = $('vars').tBodies[0]; vb.replaceChildren();
   for (const v of d.variables) { const i = el('input',{value:v.current_value});

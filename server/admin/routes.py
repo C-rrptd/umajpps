@@ -52,12 +52,13 @@ def build_admin_router() -> APIRouter:
             [p.name for p in settings.backup_dir.glob("*.db")],
             reverse=True,
         )
+        movies = master.gacha_movie_ids()
         return {
             "accounts": player.list_accounts(settings.db_path),
             "active_viewer_id": int(variables.get_variable(settings.db_path, "account.active_viewer_id")),
             "active_banner_id": int(variables.get_variable(settings.db_path, "gacha.active_banner_id")),
             "active_event_id": int(variables.get_variable(settings.db_path, "event.active_story_event_id")),
-            "banners": master.list_gacha_banners(limit=150),
+            "banners": [{**b, "has_movie": b["id"] in movies if movies else None} for b in master.list_gacha_banners(limit=150)],
             "events": master.list_story_events(limit=100),
             "variables": variables.list_variables(settings.db_path),
             "audit_log": variables.get_audit_log(settings.db_path, limit=30),

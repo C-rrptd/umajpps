@@ -178,3 +178,34 @@ def restore_asset(
             (actor, swap["asset_name"], swap["override_sha256"], now),
         )
         return {"status": "restored", "asset_hash": asset_hash, "asset_name": swap["asset_name"]}
+
+
+def _local_file(asset_dir: Path, cache_dir: Path, h: str) -> Path | None:
+    p = _disk_bundle_path(asset_dir, h)
+    if p.is_file() and p.stat().st_size > 0:
+        return p
+    return next((c for c in cache_dir.rglob(h) if c.is_file() and c.stat().st_size > 0), None) if cache_dir.is_dir() else None
+
+
+def gacha_movie_donor(master: MasterDataStore, asset_dir: Path, cache_dir: Path, skip_hash: str = "") -> Path | None:
+    """Newest-banner gacha intro movie that exists locally (Persistent/dat or the CDN cache)."""
+    for m in master.gacha_movies():
+        if m["h"] != skip_hash and (f := _local_file(asset_dir, cache_dir, m["h"])):
+            return f
+    return None
+
+
+def fill_gacha_movies(master: MasterDataStore, asset_dir: Path, cache_dir: Path, gacha_ids: list[int]) -> int:
+    """Banner whose movie file is missing locally: put a donor movie at its path so the client plays something instead of hanging."""
+    movies = master.gacha_movies()
+    done = 0
+    for m in movies:
+        if not any(f"movie/m/gacha/{g}/" in m["n"] for g in gacha_ids) or _local_file(asset_dir, cache_dir, m["h"]):
+            continue
+        donor = gacha_movie_donor(master, asset_dir, cache_dir, m["h"])
+        if donor and asset_dir.is_dir():
+            dst = asset_dir / m["h"][:2] / m["h"]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(donor, dst)
+            done += 1
+    return done

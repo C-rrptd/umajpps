@@ -132,6 +132,33 @@ class MasterDataStore:
             conn.close()
         return [int(r[0]) for r in rows if int(r[0]) in movies][:limit]
 
+    def gacha_movies(self) -> list[dict[str, Any]]:
+        """Manifest entries movie/m/gacha/<id>/..., newest banner id first."""
+        import re
+
+        conn = self._connect_ro(self.meta_sqlite_path)
+        if conn is None:
+            return []
+        try:
+            rows = [dict(r) for r in conn.execute("SELECT n, h FROM a WHERE n LIKE 'movie/m/gacha/%'")]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+        rows.sort(key=lambda r: -int((re.match(r"movie/m/gacha/(\d+)/", r["n"]) or [0, 0])[1]))
+        return rows
+
+    def exchange_ids(self) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [int(r[0]) for r in conn.execute("SELECT id FROM item_exchange ORDER BY id")]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
     def exchange_row(self, exchange_id: int) -> dict[str, Any] | None:
         conn = self._connect_ro(self.master_mdb_path)
         if conn is None:

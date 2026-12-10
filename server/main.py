@@ -283,6 +283,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
         ids = ids[:10]
+        try:  # banner movie missing locally -> copy a downloaded banner's movie over it (client hangs / "video load failed" otherwise)
+            assets.fill_gacha_movies(m, cfg.asset_dir, cfg.db_path.parent / "dl_cache", ids)
+        except Exception:
+            pass
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -409,7 +413,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # shortcut: 0-byte local bundle (truncated download) is treated as missing so CDN proxy can refill it
         if info["exists"] and info["local_path"] and info["size_bytes"] > 0:
             return FileResponse(info["local_path"])
+        def _movie_fallback() -> Response | None:
+            if meta and meta["n"].startswith("movie/m/gacha/"):
+                d = assets.gacha_movie_donor(app.state.master, cfg.asset_dir, cfg.db_path.parent / "dl_cache", meta["h"])
+                return FileResponse(d) if d else None
+            return None
+
         if not cfg.cdn_version:
+            if (fb := _movie_fallback()) is not None:
+                return fb
             raise HTTPException(status_code=404, detail="Local asset not found")
         # shortcut: manifests stay 404 (the hook forces manifest sync); only bundles are proxied from the CDN.
         if "/manifests/" in f"/{asset_path}":
@@ -424,9 +436,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return FileResponse(cache)
         url = f"{cfg.cdn_host}/dl/{rel}"
         async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
-            r = await c.get(url, params=dict(request.query_params))
-        if r.status_code != 200:
-            raise HTTPException(status_code=r.status_code, detail=f"CDN {r.status_code}: {url}")
+            try:
+                r = await c.get(url, params=dict(request.query_params))
+            except httpx.HTTPError:
+                r = None
+        if r is None or r.status_code != 200:
+            if (fb := _movie_fallback()) is not None:
+                return fb
+            raise HTTPException(status_code=r.status_code if r else 502, detail=f"CDN fail: {url}")
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_bytes(r.content)
         return Response(content=r.content, media_type="application/octet-stream")
@@ -483,6 +500,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data = stubs.get_db_override(cfg.db_path, endpoint)
         if data is None and endpoint == "item/index":
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
+        elif data is None and endpoint == "item/show_exchange":
+            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            data = items.show_exchange(app.state.master, base)
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             try:

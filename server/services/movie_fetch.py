@@ -1,0 +1,112 @@
+"""Download missing gacha banner movies from the real CDN into the game's dat folder.
+
+gacha/index only lists banners whose movie files are in dat (a missing movie ends in "video load failed -> title").
+Instead of shrinking the list, fetch the missing files in the background so every banner plays its own video.
+Needs UMAPS_CDN_VERSION set (the same switch that turns on the /dl CDN proxy).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from server.services.assets import _disk_bundle_path
+
+log = logging.getLogger("umaps.movies")
+
+PREFETCH_BANNERS = int(os.getenv("UMAPS_MOVIE_PREFETCH", "6"))  # per gacha/index call; movies are tens of MB each
+RETRY_AFTER = 600  # seconds before a failed file is tried again
+# shortcut: movies are assumed platform-independent (Generic); the second folder is a fallback, unverified.
+_FOLDERS = ("Generic", "Windows/assetbundles")
+
+_lock = threading.Lock()
+_status: dict[str, tuple[str, float]] = {}  # hash -> (queued | running | done | failed, time)
+_queue: list[tuple[str, int, Path, str]] = []
+_worker: threading.Thread | None = None
+
+
+def _get(url: str) -> bytes | None:
+    try:
+        r = httpx.get(url, timeout=120, follow_redirects=True)
+    except httpx.HTTPError:
+        return None
+    return r.content if r.status_code == 200 else None
+
+
+def _download(h: str, size: int, asset_dir: Path, host: str) -> bool:
+    dest = _disk_bundle_path(asset_dir, h)
+    for folder in _FOLDERS:
+        data = _get(f"{host}/dl/resources/{folder}/{h[:2]}/{h}")
+        if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dest.with_name(h + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(dest)
+        return True
+    return False
+
+
+def _run() -> None:
+    global _worker
+    while True:
+        with _lock:
+            if not _queue:
+                _worker = None
+                return
+            h, size, asset_dir, host = _queue.pop(0)
+            _status[h] = ("running", time.time())
+        ok = False
+        try:
+            ok = _download(h, size, asset_dir, host)
+        except OSError as e:
+            log.warning("movie %s: %s", h, e)
+        with _lock:
+            _status[h] = ("done" if ok else "failed", time.time())
+        log.info("movie %s -> %s", h, "downloaded" if ok else "FAILED")
+
+
+def ensure(master: Any, asset_dir: Path, host: str, banner_ids: list[int], limit: int | None = None) -> dict[int, list[str]]:
+    """Queue every missing movie file of the first `limit` banners; returns {banner_id: [hash, ...]} still to arrive."""
+    by_banner: dict[int, list[dict[str, Any]]] = {}
+    for r in master.gacha_movies():
+        by_banner.setdefault(int(r["n"].split("/")[3]), []).append(r)
+    pending: dict[int, list[str]] = {}
+    global _worker
+    now = time.time()
+    with _lock:
+        for b in banner_ids[: PREFETCH_BANNERS if limit is None else limit]:
+            for r in by_banner.get(b, []):
+                f = _disk_bundle_path(asset_dir, r["h"])
+                if f.is_file() and f.stat().st_size > 0:
+                    continue
+                pending.setdefault(b, []).append(r["h"])
+                state, ts = _status.get(r["h"], ("", 0.0))
+                if state in ("queued", "running") or (state == "failed" and now - ts < RETRY_AFTER):
+                    continue
+                _status[r["h"]] = ("queued", now)
+                _queue.append((r["h"], int(r["l"] or 0), asset_dir, host))
+        if _queue and _worker is None:
+            _worker = threading.Thread(target=_run, name="movie-fetch", daemon=True)
+            _worker.start()
+    return pending
+
+
+def wait_for(hashes: list[str], timeout: float) -> bool:
+    """Block until every hash is downloaded (True), one failed, or the timeout passes (False)."""
+    end = time.time() + timeout
+    while time.time() < end:
+        with _lock:
+            states = [_status.get(h, ("", 0.0))[0] for h in hashes]
+        if all(s == "done" for s in states):
+            return True
+        if any(s == "failed" for s in states):
+            return False
+        time.sleep(0.25)
+    return False

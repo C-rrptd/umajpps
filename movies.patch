@@ -1,0 +1,222 @@
+diff --git a/server/main.py b/server/main.py
+index 4ec1227..6b57a40 100644
+--- a/server/main.py
++++ b/server/main.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import asyncio
+ from contextlib import asynccontextmanager
+ from pathlib import Path
+ from typing import Any
+@@ -18,7 +19,7 @@ from server.master_data import MasterDataStore
+ from server.models import wrap_response
+ from server import schema
+ from server.services import assets, auth, gacha, player, race, training
+-from server.services import items, live_swap, readstate, stubs
++from server.services import items, live_swap, movie_fetch, readstate, stubs
+ from server.services.variables import get_variable, seed_default_variables
+ 
+ 
+@@ -289,6 +290,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
+             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
+         stamp = m.stampsheet_gacha_ids() | m.ticket_gacha_ids()  # also drops admin "extra" ticket banners, which bypass the type filters above
+         ids = [i for i in ids if i not in stamp]
++        if cfg.cdn_version and cfg.asset_dir.is_dir() and movies:
++            # Fetch missing banner movies from the CDN into dat; the first banner is waited for, the rest arrive for the next visit.
++            pending = movie_fetch.ensure(m, cfg.asset_dir, cfg.cdn_host, ids)
++            first = next((pending[i] for i in ids if i in pending), [])
++            if first:
++                await asyncio.to_thread(movie_fetch.wait_for, first, 20)
+         if cfg.asset_dir.is_dir() and movies:  # list only banners the client can actually play
+             playable = assets.playable_gacha_ids(m, cfg.asset_dir) - stamp
+             # fallback stays on regular types: ticket/free banners hang the client
+diff --git a/server/services/movie_fetch.py b/server/services/movie_fetch.py
+new file mode 100644
+index 0000000..adf9a55
+--- /dev/null
++++ b/server/services/movie_fetch.py
+@@ -0,0 +1,112 @@
++"""Download missing gacha banner movies from the real CDN into the game's dat folder.
++
++gacha/index only lists banners whose movie files are in dat (a missing movie ends in "video load failed -> title").
++Instead of shrinking the list, fetch the missing files in the background so every banner plays its own video.
++Needs UMAPS_CDN_VERSION set (the same switch that turns on the /dl CDN proxy).
++"""
++
++from __future__ import annotations
++
++import logging
++import os
++import threading
++import time
++from pathlib import Path
++from typing import Any
++
++import httpx
++
++from server.services.assets import _disk_bundle_path
++
++log = logging.getLogger("umaps.movies")
++
++PREFETCH_BANNERS = int(os.getenv("UMAPS_MOVIE_PREFETCH", "6"))  # per gacha/index call; movies are tens of MB each
++RETRY_AFTER = 600  # seconds before a failed file is tried again
++# shortcut: movies are assumed platform-independent (Generic); the second folder is a fallback, unverified.
++_FOLDERS = ("Generic", "Windows/assetbundles")
++
++_lock = threading.Lock()
++_status: dict[str, tuple[str, float]] = {}  # hash -> (queued | running | done | failed, time)
++_queue: list[tuple[str, int, Path, str]] = []
++_worker: threading.Thread | None = None
++
++
++def _get(url: str) -> bytes | None:
++    try:
++        r = httpx.get(url, timeout=120, follow_redirects=True)
++    except httpx.HTTPError:
++        return None
++    return r.content if r.status_code == 200 else None
++
++
++def _download(h: str, size: int, asset_dir: Path, host: str) -> bool:
++    dest = _disk_bundle_path(asset_dir, h)
++    for folder in _FOLDERS:
++        data = _get(f"{host}/dl/resources/{folder}/{h[:2]}/{h}")
++        if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
++            continue
++        dest.parent.mkdir(parents=True, exist_ok=True)
++        tmp = dest.with_name(h + ".part")
++        tmp.write_bytes(data)
++        tmp.replace(dest)
++        return True
++    return False
++
++
++def _run() -> None:
++    global _worker
++    while True:
++        with _lock:
++            if not _queue:
++                _worker = None
++                return
++            h, size, asset_dir, host = _queue.pop(0)
++            _status[h] = ("running", time.time())
++        ok = False
++        try:
++            ok = _download(h, size, asset_dir, host)
++        except OSError as e:
++            log.warning("movie %s: %s", h, e)
++        with _lock:
++            _status[h] = ("done" if ok else "failed", time.time())
++        log.info("movie %s -> %s", h, "downloaded" if ok else "FAILED")
++
++
++def ensure(master: Any, asset_dir: Path, host: str, banner_ids: list[int], limit: int | None = None) -> dict[int, list[str]]:
++    """Queue every missing movie file of the first `limit` banners; returns {banner_id: [hash, ...]} still to arrive."""
++    by_banner: dict[int, list[dict[str, Any]]] = {}
++    for r in master.gacha_movies():
++        by_banner.setdefault(int(r["n"].split("/")[3]), []).append(r)
++    pending: dict[int, list[str]] = {}
++    global _worker
++    now = time.time()
++    with _lock:
++        for b in banner_ids[: PREFETCH_BANNERS if limit is None else limit]:
++            for r in by_banner.get(b, []):
++                f = _disk_bundle_path(asset_dir, r["h"])
++                if f.is_file() and f.stat().st_size > 0:
++                    continue
++                pending.setdefault(b, []).append(r["h"])
++                state, ts = _status.get(r["h"], ("", 0.0))
++                if state in ("queued", "running") or (state == "failed" and now - ts < RETRY_AFTER):
++                    continue
++                _status[r["h"]] = ("queued", now)
++                _queue.append((r["h"], int(r["l"] or 0), asset_dir, host))
++        if _queue and _worker is None:
++            _worker = threading.Thread(target=_run, name="movie-fetch", daemon=True)
++            _worker.start()
++    return pending
++
++
++def wait_for(hashes: list[str], timeout: float) -> bool:
++    """Block until every hash is downloaded (True), one failed, or the timeout passes (False)."""
++    end = time.time() + timeout
++    while time.time() < end:
++        with _lock:
++            states = [_status.get(h, ("", 0.0))[0] for h in hashes]
++        if all(s == "done" for s in states):
++            return True
++        if any(s == "failed" for s in states):
++            return False
++        time.sleep(0.25)
++    return False
+diff --git a/tests/test_movie_fetch.py b/tests/test_movie_fetch.py
+new file mode 100644
+index 0000000..a01c407
+--- /dev/null
++++ b/tests/test_movie_fetch.py
+@@ -0,0 +1,64 @@
++"""gacha/index downloads missing banner movies from the CDN into dat instead of dropping the banner."""
++
++from __future__ import annotations
++
++import sqlite3
++from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from server.config import Settings
++from server.main import create_app
++from server.services import movie_fetch
++
++
++def _client(tmp: Path, cdn_version: str = "10021450") -> TestClient:
++    meta = tmp / "meta.sqlite"
++    con = sqlite3.connect(meta)
++    con.execute("CREATE TABLE a (i INTEGER, n TEXT, d TEXT, g INTEGER, l INTEGER, c INTEGER, h TEXT, m TEXT, k INTEGER, s INTEGER)")
++    con.execute("CREATE TABLE c (n TEXT, h TEXT)")
++    con.execute("INSERT INTO a VALUES (0, 'movie/m/gacha/222/gacha_222_1.usm', NULL, 0, 5, 0, 'AB123', 'movie', 0, 0)")
++    con.commit()
++    con.close()
++    dat = tmp / "dat"
++    dat.mkdir()
++    cfg = Settings(db_path=tmp / "t.db", backup_dir=tmp / "b", asset_override_dir=tmp / "o", asset_backup_dir=tmp / "ab",
++                   master_mdb_path=tmp / "none.mdb", meta_sqlite_path=meta, asset_dir=dat, cdn_version=cdn_version)
++    return TestClient(create_app(cfg))
++
++
++def _ids(c: TestClient) -> list[int]:
++    return [g["id"] for g in c.post("/umamusume/gacha/index", json={"viewer_id": 1}).json()["data"]["gacha_info_list"]]
++
++
++def _reset() -> None:
++    movie_fetch._status.clear()
++    movie_fetch._queue.clear()
++
++
++def test_missing_movie_is_fetched_into_dat(tmp_path: Path, monkeypatch) -> None:
++    _reset()
++    urls: list[str] = []
++    monkeypatch.setattr(movie_fetch, "_get", lambda url: urls.append(url) or b"12345")
++    with _client(tmp_path) as c:
++        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
++        assert _ids(c) == [222]
++        assert (tmp_path / "dat" / "AB" / "AB123").read_bytes() == b"12345"
++        assert urls[0].endswith("/dl/resources/Generic/AB/AB123")
++
++
++def test_wrong_size_download_is_never_written(tmp_path: Path, monkeypatch) -> None:
++    _reset()
++    monkeypatch.setattr(movie_fetch, "_get", lambda url: b"123")  # manifest says 5 bytes
++    with _client(tmp_path) as c:
++        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
++        _ids(c)  # must not crash; the banner is simply not playable yet
++        assert not (tmp_path / "dat" / "AB" / "AB123").exists()
++
++
++def test_off_without_cdn_version(tmp_path: Path, monkeypatch) -> None:
++    _reset()
++    monkeypatch.setattr(movie_fetch, "_get", lambda url: (_ for _ in ()).throw(AssertionError("must not download")))
++    with _client(tmp_path, cdn_version="") as c:
++        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
++        _ids(c)

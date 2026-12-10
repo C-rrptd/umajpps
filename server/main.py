@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import items, live_swap, readstate, stubs
+from server.services import items, live_swap, movie_fetch, readstate, stubs
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -289,6 +290,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
         stamp = m.stampsheet_gacha_ids() | m.ticket_gacha_ids()  # also drops admin "extra" ticket banners, which bypass the type filters above
         ids = [i for i in ids if i not in stamp]
+        if cfg.cdn_version and cfg.asset_dir.is_dir() and movies:
+            # Fetch missing banner movies from the CDN into dat; the first banner is waited for, the rest arrive for the next visit.
+            pending = movie_fetch.ensure(m, cfg.asset_dir, cfg.cdn_host, ids)
+            first = next((pending[i] for i in ids if i in pending), [])
+            if first:
+                await asyncio.to_thread(movie_fetch.wait_for, first, 20)
         if cfg.asset_dir.is_dir() and movies:  # list only banners the client can actually play
             playable = assets.playable_gacha_ids(m, cfg.asset_dir) - stamp
             # fallback stays on regular types: ticket/free banners hang the client

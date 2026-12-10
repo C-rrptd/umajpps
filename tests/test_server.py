@@ -370,3 +370,22 @@ def test_catch_all_echoes_header_sid_and_honor_has_default_arrays(tmp_path: Path
         r = client.post("/umamusume/honor/index", json={"viewer_id": 1}, headers={"sid": "abc123"}).json()
         assert r["data_headers"]["sid"] == "abc123"
         assert r["data"]["honor_list"] == [] and r["data"]["new_honor_id_array"] == []
+
+
+def test_master_fills_music(tmp_path: Path) -> None:
+    import sqlite3
+    from server import db
+    from server.master_data import MasterDataStore
+    from server.services import auth, player
+    from server.services.variables import seed_default_variables
+
+    m = tmp_path / "m.mdb"
+    c = sqlite3.connect(m)
+    c.execute("create table live_data(music_id integer)")
+    c.executemany("insert into live_data values(?)", [(1001,), (1001,), (1002,)])
+    c.commit(); c.close()
+    d = tmp_path / "p.db"
+    db.init_db(d); seed_default_variables(d)
+    vid = auth.signup(d, udid="u", name="n")["viewer_id"]
+    snap = player.get_player_snapshot(d, vid, "1", MasterDataStore(m, tmp_path / "x"))
+    assert [x["music_id"] for x in snap["music_list"]] == [1001, 1002]

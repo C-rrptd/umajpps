@@ -492,6 +492,32 @@ class MasterDataStore:
                 break
         return out
 
+    def _ids(self, sql: str) -> list[int]:
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [int(r[0]) for r in conn.execute(sql)]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
+    def music_ids(self) -> list[int]:
+        return self._ids("SELECT DISTINCT music_id FROM live_data ORDER BY music_id")
+
+    def scenario_ids(self, now: int) -> list[int]:
+        """Started single_mode_scenario ids (URA, Aoharu, ...); empty when master.mdb is missing."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [int(r[0]) for r in conn.execute("SELECT id FROM single_mode_scenario WHERE start_date <= ? ORDER BY id", (now,))]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
     def item_ids(self) -> set[int]:
         """All item_data ids; empty when master.mdb is missing (cannot judge)."""
         conn = self._connect_ro(self.master_mdb_path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -170,7 +171,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             "piece_list": [],
             "cloth_list": [{"cloth_id": i} for i in sorted(set(dress_ids) | {acc["leader_chara_dress_id"]})],
             "card_dress_array": [],
-            "music_list": [],
+            "music_list": [{"music_id": i, "acquisition_time": acc["created_at"]} for i in (master.music_ids() if master is not None else [])],
             "res_version": res_version,
             "tp_info": {"current_tp": acc["tp"], "max_tp": 100, "max_recovery_time": 0},
             "rp_info": {"current_rp": acc["rp"], "max_rp": 5, "max_recovery_time": 0},
@@ -213,7 +214,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             "daily_race_playing_info": None,
             "legend_race_playing_info": None,
             "daily_legend_race_playing_info": None,
-            "single_mode_scenario_id_array": [1],
+            "single_mode_scenario_id_array": (master.scenario_ids(int(time.time())) if master is not None else []) or [1],
             "single_mode_rental_succession_num": 0,
             "single_mode_succession_free_rental_time": 0,
             "single_mode_difficulty_info_array": [],

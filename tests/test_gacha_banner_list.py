@@ -172,3 +172,15 @@ def test_show_exchange_keeps_release_list_empty(tmp_path: Path) -> None:
     with _client(tmp_path, []) as c:
         d = c.post("/umamusume/item/show_exchange", json={"viewer_id": 1}).json()["data"]
         assert d.get("release_id_array", []) == []
+
+
+def test_truncated_movie_file_is_not_playable(tmp_path: Path) -> None:
+    from server.services import assets
+
+    with _client(tmp_path, ["movie/m/gacha/222/gacha_222_1.usm"]) as c:  # manifest says 1 byte
+        f = tmp_path / "dat" / "H" / "H"
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"xxxxx")  # wrong size = partial/corrupt download -> client "video load failed"
+        assert assets.playable_gacha_ids(c.app.state.master, tmp_path / "dat") == set()
+        f.write_bytes(b"x")
+        assert assets.playable_gacha_ids(c.app.state.master, tmp_path / "dat") == {222}

@@ -87,7 +87,7 @@ def ensure(master: Any, asset_dir: Path, host: str, banner_ids: list[int], limit
         for b in banner_ids[: PREFETCH_BANNERS if limit is None else limit]:
             for r in by_banner.get(b, []):
                 f = _disk_bundle_path(asset_dir, r["h"])
-                if f.is_file() and f.stat().st_size > 0:
+                if f.is_file() and f.stat().st_size > 0 and (not r["l"] or f.stat().st_size == r["l"]):  # truncated file counts as missing
                     continue
                 pending.setdefault(b, []).append(r["h"])
                 state, ts = _status.get(r["h"], ("", 0.0))

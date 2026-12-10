@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from server.db import db_session, utc_now_iso
+from server.services import veterans
 
 
 # Client dereferences these without a null check (dump.cs: LoginResponse.CommonResponse), so null -> NullReferenceException.
@@ -105,13 +106,8 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             if not known_items or r["item_id"] in known_items
         ]
 
-        trained = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT * FROM trained_charas WHERE viewer_id = ? ORDER BY trained_chara_id DESC",
-                (viewer_id,),
-            ).fetchall()
-        ]
+
+        trained = veterans.trained_chara_list(db_path, viewer_id, master)
 
         snap = {
             "common_define": {

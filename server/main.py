@@ -19,7 +19,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import items, live_swap, movie_fetch, readstate, stubs
+from server.services import items, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -511,7 +511,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _reply(vid, sid, {"user_info": ui}, fmt)
         # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
-        if data is None and endpoint == "item/index":
+        if data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
+            data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            data["trained_chara_array"] = veterans.trained_chara_list(cfg.db_path, _vid(req), app.state.master)
+        elif data is None and endpoint == "item/index":
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}

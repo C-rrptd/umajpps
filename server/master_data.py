@@ -292,6 +292,25 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def trained_card_info(self, card_id: int, rank_score: int) -> dict[str, int]:
+        """Rarity, aptitudes, running style and rank for a trained character; empty when master.mdb is missing."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return {}
+        try:
+            row = conn.execute(
+                "SELECT r.*, d.running_style FROM card_rarity_data r JOIN card_data d ON d.id = r.card_id"
+                " WHERE r.card_id = ? ORDER BY r.rarity LIMIT 1", (card_id,)).fetchone()
+            rank = conn.execute("SELECT id FROM single_mode_rank WHERE ? BETWEEN min_value AND max_value", (rank_score,)).fetchone()
+            info = dict(row) if row else {}
+            if rank:
+                info["rank"] = int(rank[0])
+            return info
+        except sqlite3.Error:
+            return {}
+        finally:
+            conn.close()
+
     def valid_card_rarity(self, card_id: int, rarity: int) -> int:
         """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
         conn = self._connect_ro(self.master_mdb_path)

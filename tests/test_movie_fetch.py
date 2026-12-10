@@ -42,6 +42,8 @@ def test_missing_movie_is_fetched_into_dat(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(movie_fetch, "_get", lambda url: urls.append(url) or b"12345")
     with _client(tmp_path) as c:
         c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
+        _ids(c)  # queues the download, never blocks
+        assert movie_fetch.wait_for(["AB123"], 5)
         assert _ids(c) == [222]
         assert (tmp_path / "dat" / "AB" / "AB123").read_bytes() == b"12345"
         assert urls[0].endswith("/dl/resources/Generic/AB/AB123")
@@ -62,6 +64,8 @@ def test_movies_fetched_without_cdn_version(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr(movie_fetch, "_get", lambda url: b"12345")
     with _client(tmp_path, cdn_version="") as c:
         c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
+        _ids(c)
+        assert movie_fetch.wait_for(["AB123"], 5)
         assert _ids(c) == [222]
         assert (tmp_path / "dat" / "AB" / "AB123").read_bytes() == b"12345"
 
@@ -82,3 +86,19 @@ def test_dl_resources_proxied_without_cdn_version(tmp_path: Path, monkeypatch) -
         assert r.status_code == 200 and r.content == b"mov"
         assert seen == ["https://prd-storage-game-umamusume.akamaized.net/dl/resources/Generic/ZZ/ZZ999"]
         assert c.get("/dl/00000000/manifests/x").status_code == 404
+
+
+def test_announce_movie_is_fetched_too(tmp_path: Path, monkeypatch) -> None:
+    """The gacha top also plays movie/m/announce/announce_<id>_*.usm; missing -> "video load failed -> title"."""
+    _reset()
+    monkeypatch.setattr(movie_fetch, "_get", lambda url: b"12345" if url.endswith("AB123") else b"123")
+    with _client(tmp_path) as c:
+        con = sqlite3.connect(tmp_path / "meta.sqlite")
+        con.execute("INSERT INTO a VALUES (0, 'movie/m/announce/announce_0000222_1_1.usm', NULL, 0, 3, 0, 'CD456', 'movie', 0, 0)")
+        con.commit()
+        con.close()
+        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "222"})
+        _ids(c)
+        assert movie_fetch.wait_for(["AB123", "CD456"], 5)
+        assert _ids(c) == [222]
+        assert (tmp_path / "dat" / "CD" / "CD456").read_bytes() == b"123"

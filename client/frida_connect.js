@@ -483,3 +483,22 @@ const waitReady = setInterval(() => {
         clearInterval(waitReady);
     }
 }, 300);
+
+// 14. Which dat file does the client fail to find? ("video load failed -> title" names no file.) Log every failed
+// CreateFileW / GetFileAttributes* under Persistent\dat. The last path is the hash to look up in meta (a.h).
+(() => {
+    const kb = Process.findModuleByName("kernelbase.dll") || Process.findModuleByName("kernel32.dll");
+    const isDat = (p) => p && /\\dat\\/i.test(p);
+    const miss = (fn, path) => console.error(`[umaps] DAT MISS ${fn}: ${path}`);
+    const hook = (name, failed) => {
+        const p = kb && kb.findExportByName(name);
+        if (!p) return console.warn(`[umaps] ${name} not found`);
+        Interceptor.attach(p, {
+            onEnter(args) { this.path = args[0].isNull() ? "" : args[0].readUtf16String(); },
+            onLeave(ret) { if (isDat(this.path) && failed(ret)) miss(name, this.path); },
+        });
+    };
+    hook("CreateFileW", (r) => r.equals(ptr(-1)));                // INVALID_HANDLE_VALUE
+    hook("GetFileAttributesW", (r) => r.toUInt32() === 0xffffffff); // INVALID_FILE_ATTRIBUTES
+    hook("GetFileAttributesExW", (r) => r.toInt32() === 0);
+})();

@@ -291,11 +291,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stamp = m.stampsheet_gacha_ids() | m.ticket_gacha_ids()  # also drops admin "extra" ticket banners, which bypass the type filters above
         ids = [i for i in ids if i not in stamp]
         if cfg.cdn_host and cfg.asset_dir.is_dir() and movies:
-            # Fetch missing banner movies from the CDN into dat (hash-addressed, no CDN version needed); the first banner is waited for, the rest arrive for the next visit.
-            pending = movie_fetch.ensure(m, cfg.asset_dir, cfg.cdn_host, ids)
-            first = next((pending[i] for i in ids if i in pending), [])
-            if first:
-                await asyncio.to_thread(movie_fetch.wait_for, first, 20)
+            # Fetch missing banner movies from the CDN into dat in the background (hash-addressed, no CDN version needed).
+            # Never wait here: tens of MB outlast the client's request timeout -> "Communication error". Banners whose
+            # movies are still downloading are left out below and show up on the next visit.
+            movie_fetch.ensure(m, cfg.asset_dir, cfg.cdn_host, ids)
         if cfg.asset_dir.is_dir() and movies:  # list only banners the client can actually play
             playable = assets.playable_gacha_ids(m, cfg.asset_dir) - stamp
             # fallback stays on regular types: ticket/free banners hang the client

@@ -140,13 +140,42 @@ class MasterDataStore:
         if conn is None:
             return []
         try:
-            rows = [dict(r) for r in conn.execute("SELECT n, h FROM a WHERE n LIKE 'movie/m/gacha/%'")]
+            rows = [dict(r) for r in conn.execute("SELECT n, h, l FROM a WHERE n LIKE 'movie/m/gacha/%'")]
         except sqlite3.Error:
             return []
         finally:
             conn.close()
         rows.sort(key=lambda r: -int((re.match(r"movie/m/gacha/(\d+)/", r["n"]) or [0, 0])[1]))
         return rows
+
+    def regular_gacha_ids(self) -> set[int]:
+        """Banners of the types that need no extra client data (see running_gacha_with_movie), running or not."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return set()
+        try:
+            return {int(r[0]) for r in conn.execute("SELECT id FROM gacha_data WHERE type IN (3, 5, 11, 15)")}
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
+
+    def stampsheet_gacha_ids(self) -> set[int]:
+        """Stamp-sheet banners hang the client (we send no sheet data).
+        ponytail: table name not confirmed against a real master.mdb; matches any gacha*stamp* table with gacha_id."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return set()
+        try:
+            ids: set[int] = set()
+            for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%gacha%stamp%'").fetchall():
+                if any(c[1] == "gacha_id" for c in conn.execute(f'PRAGMA table_info("{t}")')):
+                    ids |= {int(r[0]) for r in conn.execute(f'SELECT gacha_id FROM "{t}"')}
+            return ids
+        except sqlite3.Error:
+            return set()
+        finally:
+            conn.close()
 
     def exchange_row(self, exchange_id: int) -> dict[str, Any] | None:
         conn = self._connect_ro(self.master_mdb_path)

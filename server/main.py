@@ -118,6 +118,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw = await request.body()
         ct = request.headers.get("content-type", "")
         parsed, fmt = decode_request(raw, content_type=ct)
+        # Admin "Play as": every endpoint must act on the account load/index showed, not the id the client sent.
+        active = int(get_variable(cfg.db_path, "account.active_viewer_id"))
+        if active > 0:
+            parsed["viewer_id"] = active
         try:
             log_file = cfg.db_path.parent / "server_requests.log"
             with log_file.open("a", encoding="utf-8") as f:
@@ -275,18 +279,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         m = app.state.master
         now = int(time.time())
         # Admin pick + admin extras + every running banner (chara/support/paid) whose intro movie is in the manifest.
-        want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + m.running_gacha_with_movie(now)))
+        want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + m.running_gacha_with_movie(now, 100)))
         movies = m.gacha_movie_ids()
         # A banner without a movie ends in "video load failed" the moment the client shows it: list those last so the first screen is safe.
         ids = ([i for i in want if i in movies] + [i for i in want if i not in movies]) if movies else want
         if not ids:  # no running-banner data: newest chara/support banner, movie one first
             cands = [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i]
             ids = [next((i for i in cands if i in movies), None) or (cands[0] if cands else 1)]
+        stamp = m.stampsheet_gacha_ids()
+        ids = [i for i in ids if i not in stamp]
+        if cfg.asset_dir.is_dir() and movies:  # list only banners the client can actually play
+            playable = assets.playable_gacha_ids(m, cfg.asset_dir) - stamp
+            # fallback stays on regular types: ticket/free banners hang the client
+            ids = [i for i in ids if i in playable] or sorted(playable & m.regular_gacha_ids(), reverse=True) or ids
         ids = ids[:10]
-        try:  # banner movie missing locally -> copy a downloaded banner's movie over it (client hangs / "video load failed" otherwise)
-            assets.fill_gacha_movies(m, cfg.asset_dir, cfg.db_path.parent / "dl_cache", ids)
-        except Exception:
-            pass
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -413,15 +419,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # shortcut: 0-byte local bundle (truncated download) is treated as missing so CDN proxy can refill it
         if info["exists"] and info["local_path"] and info["size_bytes"] > 0:
             return FileResponse(info["local_path"])
-        def _movie_fallback() -> Response | None:
-            if meta and meta["n"].startswith("movie/m/gacha/"):
-                d = assets.gacha_movie_donor(app.state.master, cfg.asset_dir, cfg.db_path.parent / "dl_cache", meta["h"])
-                return FileResponse(d) if d else None
-            return None
-
         if not cfg.cdn_version:
-            if (fb := _movie_fallback()) is not None:
-                return fb
             raise HTTPException(status_code=404, detail="Local asset not found")
         # shortcut: manifests stay 404 (the hook forces manifest sync); only bundles are proxied from the CDN.
         if "/manifests/" in f"/{asset_path}":
@@ -432,7 +430,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             parts[0] = cfg.cdn_version
         rel = "/".join(parts)
         cache = cfg.db_path.parent / "dl_cache" / rel
-        if cache.is_file():
+        if cache.is_file() and cache.stat().st_size > 0:
             return FileResponse(cache)
         url = f"{cfg.cdn_host}/dl/{rel}"
         async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
@@ -441,11 +439,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except httpx.HTTPError:
                 r = None
         if r is None or r.status_code != 200:
-            if (fb := _movie_fallback()) is not None:
-                return fb
             raise HTTPException(status_code=r.status_code if r else 502, detail=f"CDN fail: {url}")
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(r.content)
+        part = cache.with_name(cache.name + ".part")
+        part.write_bytes(r.content)
+        part.replace(cache)  # an interrupted write must not leave a truncated file that gets served forever
         return Response(content=r.content, media_type="application/octet-stream")
 
     def _vid(req: dict[str, Any]) -> int:

@@ -195,6 +195,12 @@ function installHooks(mod) {
         Interceptor.replace(pDecompress, new NativeCallback((buf) => buf, "pointer", ["pointer"]));
     }
 
+    // 4b. Shop crash: this popup throws on our shop data (DialogItemExchangeSatisfyConditionList.Setup). Skip it.
+    const pShopDialog = resolveMethod("umamusume.dll", "Gallop", "MenuShopViewController", "OpenSatisfyConditionListDialog", 0);
+    if (pShopDialog) {
+        Interceptor.replace(pShopDialog, new NativeCallback(() => {}, "void", ["pointer", "pointer"]));
+    }
+
     // 5. Accept local certs if HTTPS is used
     const pCert = resolveMethod("UnityEngine.UnityWebRequestModule.dll", "UnityEngine.Networking", "CertificateHandler", "ValidateCertificate", 1);
     if (pCert) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import shutil
 from pathlib import Path
@@ -180,32 +181,26 @@ def restore_asset(
         return {"status": "restored", "asset_hash": asset_hash, "asset_name": swap["asset_name"]}
 
 
-def _local_file(asset_dir: Path, cache_dir: Path, h: str) -> Path | None:
-    p = _disk_bundle_path(asset_dir, h)
-    if p.is_file() and p.stat().st_size > 0:
-        return p
-    return next((c for c in cache_dir.rglob(h) if c.is_file() and c.stat().st_size > 0), None) if cache_dir.is_dir() else None
+def playable_gacha_ids(master: MasterDataStore, asset_dir: Path) -> set[int]:
+    """Banner ids whose movie files are all in the game's dat folder.
 
-
-def gacha_movie_donor(master: MasterDataStore, asset_dir: Path, cache_dir: Path, skip_hash: str = "") -> Path | None:
-    """Newest-banner gacha intro movie that exists locally (Persistent/dat or the CDN cache)."""
-    for m in master.gacha_movies():
-        if m["h"] != skip_hash and (f := _local_file(asset_dir, cache_dir, m["h"])):
-            return f
-    return None
-
-
-def fill_gacha_movies(master: MasterDataStore, asset_dir: Path, cache_dir: Path, gacha_ids: list[int]) -> int:
-    """Banner whose movie file is missing locally: put a donor movie at its path so the client plays something instead of hanging."""
-    movies = master.gacha_movies()
-    done = 0
-    for m in movies:
-        if not any(f"movie/m/gacha/{g}/" in m["n"] for g in gacha_ids) or _local_file(asset_dir, cache_dir, m["h"]):
-            continue
-        donor = gacha_movie_donor(master, asset_dir, cache_dir, m["h"])
-        if donor and asset_dir.is_dir():
-            dst = asset_dir / m["h"][:2] / m["h"]
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(donor, dst)
-            done += 1
-    return done
+    Earlier builds copied another banner's movie over missing ones. Such a copy (wrong size for the manifest AND
+    byte-identical to another movie) is renamed to *.bad and counts as missing.
+    """
+    rows = master.gacha_movies()
+    files = {r["h"]: _disk_bundle_path(asset_dir, r["h"]) for r in rows}
+    expected = {r["h"]: r["l"] for r in rows}  # from the same query: lookup_asset() scans the whole manifest each call
+    sizes = {h: f.stat().st_size for h, f in files.items() if f.is_file()}
+    fakes = [
+        h for h, size in sizes.items()
+        if size != expected[h]
+        and any(o != h and s == size and filecmp.cmp(files[h], files[o], shallow=False) for o, s in sizes.items())
+    ]
+    for h in fakes:
+        files[h].replace(files[h].with_name(h + ".bad"))
+        del sizes[h]
+    ok: dict[int, bool] = {}
+    for r in rows:
+        g = int(r["n"].split("/")[3])
+        ok[g] = ok.get(g, True) and sizes.get(r["h"], 0) > 0
+    return {g for g, good in ok.items() if good}

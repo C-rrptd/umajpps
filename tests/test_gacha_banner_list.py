@@ -72,23 +72,41 @@ def test_shop_exchange_grants_item_and_item_index_lists_it(tmp_path: Path) -> No
         assert {"item_id": 7, "number": 6} in c.post("/umamusume/item/index", json={"viewer_id": vid}).json()["data"]["item_list"]
 
 
-def test_missing_gacha_movie_gets_donor(tmp_path: Path) -> None:
+def test_only_playable_non_stamp_banners_and_fake_movies_quarantined(tmp_path: Path) -> None:
     from server.master_data import MasterDataStore
     from server.services import assets
 
     meta = tmp_path / "meta.sqlite"
     con = sqlite3.connect(meta)
-    con.execute("CREATE TABLE a (n TEXT, h TEXT, m TEXT, l INTEGER)")
-    con.executemany("INSERT INTO a VALUES (?, ?, 'movie', 1)", [("movie/m/gacha/222/g.usm", "AAAA"), ("movie/m/gacha/111/g.usm", "BBBB")])
+    con.execute("CREATE TABLE a (i INTEGER, n TEXT, d TEXT, g INTEGER, l INTEGER, c INTEGER, h TEXT, m TEXT, k INTEGER, s INTEGER)")
+    con.executemany("INSERT INTO a VALUES (0, ?, NULL, 0, ?, 0, ?, 'movie', 0, 0)",
+                    [("movie/m/gacha/111/g.usm", 5, "AAAA"), ("movie/m/gacha/222/g.usm", 9, "BBBB"), ("movie/m/gacha/333/g.usm", 4, "CCCC")])
+    con.commit()
+    con.close()
+    master = tmp_path / "master.mdb"
+    con = sqlite3.connect(master)
+    con.execute("CREATE TABLE gacha_stamp_sheet (gacha_id INTEGER)")
+    con.execute("INSERT INTO gacha_stamp_sheet VALUES (333)")
     con.commit()
     con.close()
     dat = tmp_path / "dat"
-    (dat / "BB").mkdir(parents=True)
-    (dat / "BB" / "BBBB").write_bytes(b"movie-bytes")  # only banner 111's movie is downloaded
-    m = MasterDataStore(tmp_path / "none.mdb", meta)
-    assert assets.fill_gacha_movies(m, dat, tmp_path / "cache", [222]) == 1
-    assert (dat / "AA" / "AAAA").read_bytes() == b"movie-bytes"
-    assert assets.fill_gacha_movies(m, dat, tmp_path / "cache", [222]) == 0  # already there
+    for h, body in (("AAAA", b"movie"), ("BBBB", b"movie")):  # BBBB is a copy of AAAA with the wrong size
+        (dat / h[:2]).mkdir(parents=True)
+        (dat / h[:2] / h).write_bytes(body)
+    m = MasterDataStore(master, meta)
+    assert m.stampsheet_gacha_ids() == {333}
+    assert assets.playable_gacha_ids(m, dat) == {111}
+    assert (dat / "BB" / "BBBB.bad").is_file() and (dat / "AA" / "AAAA").is_file()
+
+
+def test_play_as_applies_to_gacha_exec(tmp_path: Path) -> None:
+    with _client(tmp_path, []) as c:
+        a = c.post("/umamusume/tool/signup", json={"device_id": "a"}).json()["data_headers"]["viewer_id"]
+        b = c.post("/umamusume/tool/signup", json={"device_id": "b"}).json()["data_headers"]["viewer_id"]
+        assert a != b
+        c.put("/admin/api/variables/account.active_viewer_id", json={"value": str(b)})
+        r = c.post("/umamusume/gacha/exec", json={"viewer_id": a, "gacha_id": 1, "draw_num": 1}).json()
+        assert r["data_headers"]["viewer_id"] == b
 
 
 def test_show_exchange_keeps_release_list_empty(tmp_path: Path) -> None:

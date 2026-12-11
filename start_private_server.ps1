@@ -1,7 +1,8 @@
 param(
     [switch]$OpenAdmin,
     [switch]$ServerOnly,
-    [switch]$NoDump,  # skip the automatic il2cpp dump (dump.cs via Frida)
+    [switch]$Dump,  # opt in to the il2cpp dump (dump.cs via Frida); it stalls the game while it runs
+    [switch]$NoDump,  # kept so old shortcuts still work; dumping is now off by default
     [switch]$MemoryDump  # also read GameAssembly_dump.dll + global-metadata.dat out of memory (slow; metadata was not found on this build)
 )
 
@@ -71,7 +72,7 @@ try {
 
         Write-Host "[umaps] Attaching Frida to PID $($gameProc.Id)..."
         $FridaArgs = @("-p", $gameProc.Id, "-l", $HookScript)
-        if (-not $NoDump) {
+        if ($Dump) {
             # il2cpp class/method dump through the game's own exports (dump.cs); __OUT_DIR__ is filled in per run
             $OutDir = Join-Path $Root "data\il2cpp_dump"
             New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

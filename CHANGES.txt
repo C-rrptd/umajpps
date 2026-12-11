@@ -12,3 +12,19 @@ tests\test_upgrades.py         NEW
 Not verified: request key names for the upgrade calls (no request classes in the schema dump) and the client's reaction. If an upgrade
 still fails, send the newest lines of data\server_requests.log for that call.
 Not fixed yet: game start stall, background freeze, MLB display. See the chat reply.
+
+Extract into the repo root (the folder that contains server\ and client\), overwriting when asked.
+Close the game, Frida and the server first. Built on commit 57e3075.
+
+client\frida_connect.js     crash diagnostics off by default (DEBUG = false); game keeps running in background
+start_private_server.ps1    il2cpp dump is opt-in (-Dump) instead of running on every launch
+
+Not tested against the game. If it breaks, restore both files with: git checkout 57e3075 -- client/frida_connect.js start_private_server.ps1
+
+Career Start fix (restart the server after extracting).
+
+server\main.py                 single_mode_<scenario>/start, load, exec_command now reach the career code
+server\services\training.py    exec_command finds the active run when the client sends no run id
+tests\test_scenario_start.py   new test
+
+Not tested against the game. Scenario mechanics are not simulated.

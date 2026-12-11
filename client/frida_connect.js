@@ -9,6 +9,9 @@
 const PRIVATE_API_BASE = "http://127.0.0.1:8000/umamusume";
 const PRIVATE_HOST_BASE = "http://127.0.0.1:8000";
 
+// Crash diagnostics. Off: the exception handler indexes every method on the game thread and stalls the game.
+const DEBUG = false;
+
 function rewriteUrl(url) {
     if (!url) return null;
     if (url.startsWith("https://api.games.umamusume.jp/umamusume")) {
@@ -256,11 +259,20 @@ function installHooks(mod) {
     }
 
     // 8. Log MainGameInitializer.SetBootProgress(BootStep step) & HttpHelper._Login
+    // Keep the game running when its window loses focus.
+    const pRunBg = resolveMethod("UnityEngine.CoreModule.dll", "UnityEngine", "Application", "set_runInBackground", 1);
+    let setRunBg = null;
+    if (pRunBg) {
+        setRunBg = new NativeFunction(pRunBg, "void", ["bool", "pointer"]);
+        Interceptor.attach(pRunBg, { onEnter(args) { args[0] = ptr(1); } });
+    }
+
     const pBoot = resolveMethod("umamusume.dll", "Gallop", "MainGameInitializer", "SetBootProgress", 1);
     if (pBoot) {
         Interceptor.attach(pBoot, {
             onEnter(args) {
                 console.log(`[umaps] BootStep -> ${args[0].toInt32()}`);
+                if (setRunBg) setRunBg(1, NULL); // here we are on the Unity main thread
             }
         });
     }
@@ -316,7 +328,7 @@ function installHooks(mod) {
     const pExcCtor = resolveMethod("mscorlib.dll", "System", "Exception", ".ctor", 1);
     const pGetClassName = mod.findExportByName("il2cpp_class_get_name");
     const pObjGetClass = mod.findExportByName("il2cpp_object_get_class");
-    if (pExcCtor && pGetClassName && pObjGetClass) {
+    if (DEBUG && pExcCtor && pGetClassName && pObjGetClass) {
         const getCls = new NativeFunction(pObjGetClass, "pointer", ["pointer"]);
         const getClsName = new NativeFunction(pGetClassName, "pointer", ["pointer"]);
         Interceptor.attach(pExcCtor, {
@@ -391,6 +403,7 @@ function installHooks(mod) {
     }
 
 
+    if (DEBUG) {
     // 11. Log every native-raised exception (class, message, backtrace) -- finds why onLoginSuccess dies
     const pRaise = mod.findExportByName("il2cpp_raise_exception");
     if (pRaise && pObjGetClass && pGetClassName) {
@@ -444,6 +457,8 @@ function installHooks(mod) {
         if (p) Interceptor.attach(p, { onEnter() { console.error(`[umaps] DEATH ${modName}!${fnName}\n    ${deathBt(this.context)}`); } });
     }
 
+    } // DEBUG
+
     // 12. Log WorkMainStoryData.Setup exit so we know if it returned or threw
     const pMsSetup = resolveMethod("umamusume.dll", "Gallop", "WorkMainStoryData", "Setup", 1);
     if (pMsSetup) {
@@ -486,7 +501,7 @@ const waitReady = setInterval(() => {
 
 // 14. Which dat file does the client fail to find? ("video load failed -> title" names no file.) Log every failed
 // CreateFileW / GetFileAttributes* under Persistent\dat. The last path is the hash to look up in meta (a.h).
-(() => {
+if (DEBUG) (() => {
     const kb = Process.findModuleByName("kernelbase.dll") || Process.findModuleByName("kernel32.dll");
     const isDat = (p) => p && /\\dat\\/i.test(p);
     const miss = (fn, path) => console.error(`[umaps] DAT MISS ${fn}: ${path}`);

@@ -418,7 +418,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         res = training.exec_command(
             cfg.db_path,
             viewer_id=vid,
-            single_mode_chara_id=int(common["single_mode_chara_id"]),
+            single_mode_chara_id=int(common.get("single_mode_chara_id") or 0),
             command_id=int(common["command_id"]),
             master=app.state.master,
         )
@@ -568,7 +568,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _reply(vid, sid, {"user_info": ui}, fmt)
         # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
-        if data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
+        family, _, call = endpoint.partition("/")
+        # Each scenario has its own URL family (single_mode_onsen/start, single_mode_ramen/exec_command, ...). Without this
+        # they got an all-zero default reply and the client stalled after the Start button.
+        if data is None and family.startswith("single_mode") and call in ("start", "load", "exec_command"):
+            if call == "start":
+                common = req.get("start_chara") or req
+                data = training.start_run(cfg.db_path, viewer_id=_vid(req), card_id=int(common.get("card_id", 100101)),
+                                          scenario_id=int(common.get("scenario_id", 1)), seed=int(common.get("seed", cfg.default_seed)),
+                                          start=common, master=app.state.master)
+            elif call == "load":
+                data = training.load_run(cfg.db_path, _vid(req), app.state.master) or {}
+            else:
+                data = training.exec_command(cfg.db_path, viewer_id=_vid(req), single_mode_chara_id=int(req.get("single_mode_chara_id") or 0),
+                                             command_id=int(req["command_id"]), master=app.state.master)
+        elif data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data["trained_chara_array"] = veterans.trained_chara_list(cfg.db_path, _vid(req), app.state.master)
         elif data is None and endpoint in jp_features.HANDLERS:

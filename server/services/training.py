@@ -151,6 +151,10 @@ def exec_command(
     command_id: int,
     master: Any = None,
 ) -> dict[str, Any]:
+    if not single_mode_chara_id:  # the JP client does not send it: use the newest unfinished run
+        with db_session(db_path) as conn:
+            r = conn.execute("SELECT MAX(single_mode_chara_id) AS i FROM single_mode_runs WHERE viewer_id = ? AND status = 'active'", (viewer_id,)).fetchone()
+        single_mode_chara_id = r["i"] or 0
     if command_id not in TRAINING_COMMANDS and command_id not in (REST, OUTING):
         # races/events are not simulated: answer with the unchanged turn instead of an HTTP 500 ("Communication error")
         with db_session(db_path) as conn:

@@ -20,13 +20,14 @@ from server.services.assets import _disk_bundle_path
 
 log = logging.getLogger("umaps.movies")
 
-PREFETCH_BANNERS = int(os.getenv("UMAPS_MOVIE_PREFETCH", "6"))  # per gacha/index call; movies are tens of MB each
+PREFETCH_BANNERS = int(os.getenv("UMAPS_MOVIE_PREFETCH", "10"))  # gacha/index lists at most 10 banners, so fetch for all of them  # per gacha/index call; movies are tens of MB each
 RETRY_AFTER = 600  # seconds before a failed file is tried again
 # shortcut: movies are assumed platform-independent (Generic); the second folder is a fallback, unverified.
 _FOLDERS = ("Generic", "Windows/assetbundles")
 
 _lock = threading.Lock()
 _status: dict[str, tuple[str, float]] = {}  # hash -> (queued | running | done | failed, time)
+_errors: dict[str, str] = {}  # hash -> why the last attempt failed (shown by /admin/api/banners/diagnose)
 _queue: list[tuple[str, int, Path, str]] = []
 _worker: threading.Thread | None = None
 
@@ -51,11 +52,16 @@ def _from_proxy_cache(h: str, dest: Path, size: int) -> bool:
     return False
 
 
+_last_get_error = threading.local()
+
+
 def _get(url: str) -> bytes | None:
     try:
         r = httpx.get(url, timeout=120, follow_redirects=True)
-    except httpx.HTTPError:
+    except httpx.HTTPError as e:
+        _last_get_error.v = f"{type(e).__name__}: {e}"
         return None
+    _last_get_error.v = f"HTTP {r.status_code}"
     return r.content if r.status_code == 200 else None
 
 
@@ -68,12 +74,15 @@ def _download(h: str, size: int, asset_dir: Path, host: str) -> bool:
             url = f"{base}/dl/resources/{folder}/{h[:2]}/{h}"
             data = _get(url)
             if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
-                log.warning("movie %s: %s -> %s", h, url, "no 200 reply" if not data else f"got {len(data)} bytes, manifest says {size}")
+                why = getattr(_last_get_error, "v", "no 200 reply") if not data else f"got {len(data)} bytes, manifest says {size}"
+                _errors[h] = f"{url} -> {why}"
+                log.warning("movie %s: %s -> %s", h, url, why)
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             tmp = dest.with_name(h + ".part")
             tmp.write_bytes(data)
             tmp.replace(dest)
+            _errors.pop(h, None)
             return True
     return False
 
@@ -91,6 +100,7 @@ def _run() -> None:
         try:
             ok = _download(h, size, asset_dir, host)
         except OSError as e:
+            _errors[h] = f"disk: {e}"
             log.warning("movie %s: %s", h, e)
         with _lock:
             _status[h] = ("done" if ok else "failed", time.time())
@@ -136,3 +146,16 @@ def wait_for(hashes: list[str], timeout: float) -> bool:
             return False
         time.sleep(0.25)
     return False
+
+
+def state_of(h: str) -> dict[str, Any]:
+    """Download state of one file hash for the admin diagnose/prefetch views."""
+    with _lock:
+        state, ts = _status.get(h, ("", 0.0))
+    return {"state": state or "idle", "error": _errors.get(h, "")}
+
+
+def prefetch_summary(hashes: list[str]) -> dict[str, int]:
+    with _lock:
+        states = [_status.get(h, ("", 0.0))[0] for h in hashes]
+    return {k: states.count(k) for k in ("queued", "running", "done", "failed")} | {"total": len(hashes)}

@@ -1,0 +1,20 @@
+Extract into the repo root (the folder that contains server\ and tests\), overwriting when asked. Stop the server first.
+
+Changed files:
+  server\services\jp_features.py   NEW  real handlers: card/get_release_card_array, tool/get_pre_download_resource_version, note/save_voice,
+                                        note/get_scenario_record, live_theater/index|live_start, live_theater_performers_preset/index|update,
+                                        circle/make|check_join|list|conditional_search|room_enter|detail|update|break_up, circle_user/leave
+  server\db.py                     tables user_kv, circles, circle_members (created on start, nothing to migrate)
+  server\main.py                   catch-all calls jp_features before the schema-default fallback
+  server\master_data.py            release_card_ids()
+  server\admin\routes.py           card giver: support cards go in at MLB (mlb=false keeps the old one-break-per-duplicate); POST/GET /admin/api/banners/prefetch; diagnose shows the last download error
+  server\admin\templates\dashboard.html   "Download all banner movies" + "Check progress" buttons
+  server\services\movie_fetch.py   keeps the reason each download failed; prefetch covers all 10 listed banners (was 6)
+  tests\test_jp_features.py        NEW
+  tests\test_admin_givers.py       MLB test; old duplicate test passes mlb=false
+
+Banner "no movie": press "Download all banner movies" in /admin (Gacha card), wait until "Missing 0", then open gacha again.
+If it still fails, open http://127.0.0.1:8000/admin/api/banners/prefetch : "failed" names each file and the HTTP/network reason.
+Not verified here: master.mdb, meta and the game client are not available to me, so the movie fix and circle/note shapes are tested against
+fakes and your captured schema only. GameAssembly.dll could not be decompiled (no Ghidra/IDA installed on your PC).
+Licence: reply shapes were read from maplehugs/umamusume_apworld (AGPL-3.0); code is original, but data\jp\response_schema.json is already from it.

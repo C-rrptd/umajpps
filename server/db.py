@@ -188,6 +188,18 @@ CREATE TABLE IF NOT EXISTS user_pieces (
     viewer_id INTEGER NOT NULL, piece_id INTEGER NOT NULL, number INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (viewer_id, piece_id)
 );
+CREATE TABLE IF NOT EXISTS user_kv (
+    viewer_id INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL,
+    PRIMARY KEY (viewer_id, k)
+);
+CREATE TABLE IF NOT EXISTS circles (
+    circle_id INTEGER PRIMARY KEY AUTOINCREMENT, leader_viewer_id INTEGER NOT NULL, name TEXT NOT NULL,
+    comment TEXT NOT NULL DEFAULT '', join_style INTEGER NOT NULL DEFAULT 0, policy INTEGER NOT NULL DEFAULT 0,
+    make_time TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS circle_members (
+    viewer_id INTEGER PRIMARY KEY, circle_id INTEGER NOT NULL, membership INTEGER NOT NULL DEFAULT 0, join_time TEXT NOT NULL
+);
 """
 
 

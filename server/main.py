@@ -21,7 +21,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import career_prep, decks, items, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import career_prep, decks, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -564,6 +564,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data["trained_chara_array"] = veterans.trained_chara_list(cfg.db_path, _vid(req), app.state.master)
+        elif data is None and endpoint in jp_features.HANDLERS:
+            try:
+                data = jp_features.HANDLERS[endpoint](jp_features.Ctx(cfg.db_path, app.state.master, app.state.res_ver), _vid(req), req)
+            except ValueError as exc:  # a refused action (name missing, already in a circle...): the client shows its generic error
+                return _reply(vid, sid, {}, fmt, result_code=205, error_message=str(exc))
         elif data is None and endpoint.startswith("pre_single_mode/"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data = career_prep.build(endpoint, cfg.db_path, app.state.master, _vid(req), base)

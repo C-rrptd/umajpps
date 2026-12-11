@@ -41,6 +41,7 @@ class GrantSupportBody(BaseModel):
 class GrantCardBody(BaseModel):
     card_id: int
     rarity: int = 3
+    mlb: bool = True  # support cards: give (or raise an owned one to) max limit break; false = plain card / one limit break per duplicate
     actor: str = "admin"
 
 
@@ -148,6 +149,18 @@ def build_admin_router() -> APIRouter:
             raise HTTPException(400, f"Unknown id {body.card_id}: not a trainee card, support card or character")
         card_id, is_trainee = int(target["card_id"]), target["card_type"] == 1
         db_path = request.app.state.settings.db_path
+        if not is_trainee and body.mlb:
+            with db_session(db_path) as conn:
+                if conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None:
+                    raise HTTPException(404, f"Account not found: {viewer_id}")
+                row = conn.execute("SELECT limit_break_count FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, card_id)).fetchone()
+                if row is None:
+                    conn.execute("INSERT INTO user_support_cards (viewer_id, support_card_id, limit_break_count, stock, possess_time) VALUES (?, ?, ?, 1, ?)",
+                                 (viewer_id, card_id, items.MAX_LB, utc_now_iso()))
+                    return {"status": "granted", "card_id": card_id, "message": f"Granted support card {card_id} at MLB"}
+                conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND support_card_id = ?", (items.MAX_LB, viewer_id, card_id))
+            return {"status": "duplicate", "card_id": card_id,
+                    "message": "Already MLB" if row["limit_break_count"] >= items.MAX_LB else f"Already owned: limit break {row['limit_break_count']} -> {items.MAX_LB} (MLB)"}
         with db_session(db_path) as conn:
             if is_trainee:
                 owned = conn.execute("SELECT 1 FROM user_cards WHERE viewer_id = ? AND card_id = ?", (viewer_id, card_id)).fetchone()
@@ -199,9 +212,36 @@ def build_admin_router() -> APIRouter:
                         cdn[f"{base}/{folder}"] = httpx.head(f"{base}/dl/resources/{folder}/{r['h'][:2]}/{r['h']}", timeout=10, follow_redirects=True).status_code
                     except httpx.HTTPError as e:
                         cdn[f"{base}/{folder}"] = type(e).__name__
-            out.append({"banner": r["g"], "name": r["n"], "hash": r["h"], "manifest_size": r["l"],
+            out.append({"banner": r["g"], "name": r["n"], "hash": r["h"], "manifest_size": r["l"], "fetch": movie_fetch.state_of(r["h"]),
                         "disk": f.is_file() and (not r["l"] or f.stat().st_size == r["l"]), "disk_size": f.stat().st_size if f.is_file() else 0, "cdn": cdn})
         return {"asset_dir": str(st.asset_dir), "cdn_host": st.cdn_host, "movies": out}
+
+    @router.post("/api/banners/prefetch")
+    def prefetch_banner_movies(request: Request, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Queue every missing movie of every regular banner (or body {"ids": [...]}) so switching banners never hits a missing file."""
+        import time
+
+        from server.services import movie_fetch
+
+        st, m = request.app.state.settings, request.app.state.master
+        if not st.asset_dir.is_dir():
+            raise HTTPException(400, f"UMAPS_ASSET_DIR is not a folder: {st.asset_dir}")
+        ids = [int(i) for i in (body or {}).get("ids", []) if str(i).isdigit()] or sorted(m.gacha_movie_ids() & m.regular_gacha_ids(), reverse=True)
+        pending = movie_fetch.ensure(m, st.asset_dir, st.cdn_host, ids, limit=len(ids))
+        hashes = sorted({h for hs in pending.values() for h in hs})
+        return {"banners": len(ids), "files_queued": len(hashes), "status": movie_fetch.prefetch_summary(hashes), "checked_at": int(time.time())}
+
+    @router.get("/api/banners/prefetch")
+    def prefetch_status(request: Request) -> dict[str, Any]:
+        """Progress of the queue: what is still missing from dat, and why any file failed."""
+        from server.services import movie_fetch
+
+        st, m = request.app.state.settings, request.app.state.master
+        rows = m.gacha_movies()
+        missing = [r for r in rows if not (lambda f: f.is_file() and (not r["l"] or f.stat().st_size == r["l"]))(assets._disk_bundle_path(st.asset_dir, r["h"]))]
+        return {"total_files": len(rows), "missing": len(missing),
+                "failed": [{"banner": r["g"], "name": r["n"], **movie_fetch.state_of(r["h"])} for r in missing if movie_fetch.state_of(r["h"])["state"] == "failed"][:40],
+                "status": movie_fetch.prefetch_summary([r["h"] for r in missing])}
 
     @router.get("/api/assets/lookup")
     def lookup_asset(q: str, request: Request) -> dict[str, Any]:

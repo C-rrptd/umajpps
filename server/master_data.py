@@ -613,6 +613,10 @@ class MasterDataStore:
                 break
         return out
 
+    def release_card_ids(self) -> list[int]:
+        """Trainee cards the note/scout screens treat as released: every card_data id below the 9M trial-card band."""
+        return self._ids("SELECT id FROM card_data WHERE id < 9000000 ORDER BY id")
+
     def all_support_card_ids(self) -> list[int]:
         return self._ids("SELECT id FROM support_card_data ORDER BY id")
 

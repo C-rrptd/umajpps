@@ -136,6 +136,8 @@
     <div class="row"><span class="mute">Extra banner ids</span><input id="extra-banners" class="grow" placeholder="e.g. 30486, 20032 (comma separated; ⚠ = no movie)" /><button class="b" onclick="saveExtraBanners()">Save</button></div>
     <div class="row"><label><input type="checkbox" id="gacha-exclusive" onchange="api('PUT','/admin/api/gacha/exclusive',{on:this.checked}).then(r=>r&&toast('Saved — reopen the gacha screen'))" /> Lock: list only the picked banner + extras (one pick = no switching)</label></div>
     <div class="row"><span class="mute">Hidden banner ids</span><input id="hidden-banners" class="grow" placeholder="e.g. 50225, 50224 (never listed, even if running)" /><button class="b" onclick="saveHiddenBanners()">Save</button></div>
+    <div class="row"><span class="mute">Banner movies</span><button class="b" onclick="prefetchMovies()">Download all banner movies</button><button class="b alt" onclick="movieStatus()">Check progress</button></div>
+    <div class="mute" id="movie-out"></div>
     <div class="mute">Gacha lists: your pick + extras + every running banner (chara / support / paid) that has an intro movie. Banners without a movie are listed last.</div>
     <div class="row"><span class="mute">Story event</span><select id="event-select" class="grow"></select><button class="b" onclick="setVarSel('event.active_story_event_id','event-select')">Set</button></div></div>
   <div class="card"><h2>Game variables</h2><div class="tbl"><table id="vars"><thead><tr><th>Key</th><th>Value</th><th>Range</th><th></th></tr></thead><tbody></tbody></table></div></div>
@@ -225,6 +227,10 @@ async function giveChara(all) {
   const vid=$('g-viewer').value, id=Number($('chara-id').value)||0; if(!vid||(!all&&!id)) return toast('Pick a viewer and a character id', true);
   const r = await api('POST',`/admin/api/accounts/${vid}/charas`,{chara_id:id,all}); if (r) toast(`Granted ${r.granted} character(s)`);
 }
+async function prefetchMovies() { const r = await api('POST','/admin/api/banners/prefetch',{}); if (r) { toast(`Queued ${r.files_queued} movie files for ${r.banners} banners`); movieStatus(); } }
+async function movieStatus() { const r = await api('GET','/admin/api/banners/prefetch'); if (!r) return;
+  const f = (r.failed||[]).map(x=>`${x.banner} ${x.name}: ${x.error}`).join(' | ');
+  $('movie-out').textContent = `Missing ${r.missing}/${r.total_files} files. Queue: ${JSON.stringify(r.status)}.` + (f ? ' Failed: ' + f : ''); }
 async function giveSupportAll(all) {
   const vid=$('g-viewer').value; if(!vid) return toast('Pick a viewer', true);
   const r = await api('POST',`/admin/api/accounts/${vid}/support_cards`,{all,mlb:true}); if (r) toast(`Granted ${r.granted}, maxed ${r.maxed} — go back to title in game`);

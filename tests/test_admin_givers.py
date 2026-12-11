@@ -57,10 +57,28 @@ def test_card_giver_accepts_chara_id_and_duplicates_still_give(tmp_path: Path) -
         assert r["status"] == "granted" and r["card_id"] == 100501
         r = c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 1005}).json()
         assert r["status"] == "duplicate" and "20 pieces" in r["message"]
-        c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019})
-        assert c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019}).json()["status"] == "duplicate"
+        c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019, "mlb": False})
+        assert c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019, "mlb": False}).json()["status"] == "duplicate"
         with db_session(db) as conn:
             assert conn.execute("SELECT number FROM user_pieces WHERE piece_id = 100501").fetchone()[0] == 20
             assert tuple(conn.execute("SELECT limit_break_count, stock FROM user_support_cards WHERE support_card_id = 30019").fetchone()) == (1, 1)  # duplicate = one limit break
+    finally:
+        c.__exit__(None, None, None)
+
+
+def test_support_card_giver_gives_mlb_by_default(tmp_path: Path) -> None:
+    c, db, vid = _setup(tmp_path)
+    try:
+        r = c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019}).json()
+        assert r["status"] == "granted" and "MLB" in r["message"]
+        with db_session(db) as conn:
+            assert conn.execute("SELECT limit_break_count FROM user_support_cards WHERE support_card_id = 30019").fetchone()[0] == 4
+        # an owned card at 0 limit breaks is raised straight to MLB
+        with db_session(db) as conn:
+            conn.execute("UPDATE user_support_cards SET limit_break_count = 0 WHERE support_card_id = 30019")
+        assert c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019}).json()["status"] == "duplicate"
+        with db_session(db) as conn:
+            assert conn.execute("SELECT limit_break_count FROM user_support_cards WHERE support_card_id = 30019").fetchone()[0] == 4
+        assert c.post("/admin/api/accounts/999/cards", json={"card_id": 30019}).status_code == 404
     finally:
         c.__exit__(None, None, None)

@@ -3,3 +3,5 @@ __pycache__/
 data/pytest_tmp/
 data/*.fixed.db
 *.crdownload
+
+umaps/

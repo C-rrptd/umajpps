@@ -251,6 +251,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _force_tutorial_done(vid)
         snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
         snap.update(readstate.load(cfg.db_path, vid))
+        # same rule as gacha/index: never advertise a banner whose movie is not in dat ("no movie" error)
+        m = app.state.master
+        if snap.get("gacha_banner_info") and cfg.asset_dir.is_dir() and m.gacha_movie_ids():
+            playable = assets.playable_gacha_ids(m, cfg.asset_dir)
+            snap["gacha_banner_info"] = [b for b in snap["gacha_banner_info"] if b["id"] in playable]
         return _reply(vid, sid, snap, fmt)
 
     def _full(endpoint: str, data: dict) -> dict:
@@ -572,12 +577,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         elif data is None and endpoint.startswith("pre_single_mode/"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data = career_prep.build(endpoint, cfg.db_path, app.state.master, _vid(req), base)
-        elif data is None and endpoint == "support_card/limit_break_item":
+        elif data is None and endpoint in ("support_card/limit_break", "support_card/limit_break_item"):
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             try:
-                data = items.limit_break_support(cfg.db_path, _vid(req), req, base)
-            except KeyError:
-                data = base
+                data = items.limit_break_support(cfg.db_path, _vid(req), req, base, app.state.master)
+            except ValueError as exc:
+                return _reply(vid, sid, {}, fmt, result_code=205, error_message=str(exc))
         elif data is None and endpoint == "item/index":
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):

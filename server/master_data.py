@@ -613,6 +613,20 @@ class MasterDataStore:
                 break
         return out
 
+    def limit_break_cost(self, support_card_id: int) -> tuple[int, int] | None:
+        """(item_id, item_num) for one limit break of this card's rarity; None when there is no item (R cards)."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return None
+        try:
+            r = conn.execute("SELECT l.item_id, l.item_num FROM support_card_limit_break l "
+                             "JOIN support_card_data s ON s.rarity = l.rarity WHERE s.id = ?", (support_card_id,)).fetchone()
+            return (int(r[0]), int(r[1])) if r else None
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
+
     def release_card_ids(self) -> list[int]:
         """Trainee cards the note/scout screens treat as released: every card_data id below the 9M trial-card band."""
         return self._ids("SELECT id FROM card_data WHERE id < 9000000 ORDER BY id")

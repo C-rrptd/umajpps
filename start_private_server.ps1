@@ -1,6 +1,8 @@
 param(
     [switch]$OpenAdmin,
-    [switch]$ServerOnly
+    [switch]$ServerOnly,
+    [switch]$NoDump,  # skip the automatic il2cpp dump (dump.cs via Frida)
+    [switch]$MemoryDump  # also read GameAssembly_dump.dll + global-metadata.dat out of memory (slow; metadata was not found on this build)
 )
 
 $ErrorActionPreference = "Stop"
@@ -62,8 +64,23 @@ try {
         }
         if (-not $gameProc) { throw "Timed out waiting for UmamusumePrettyDerby_Jpn.exe to start" }
 
+        if ($MemoryDump) {
+            Write-Host "[umaps] Starting il2cpp dumper (waits for the title screen; output in data\il2cpp_dump) ..."
+            Start-Process -FilePath $PyExe -ArgumentList "client\dump_il2cpp.py", "--wait", "--pid", $gameProc.Id -WorkingDirectory $Root -WindowStyle Minimized
+        }
+
         Write-Host "[umaps] Attaching Frida to PID $($gameProc.Id)..."
-        & $Frida -p $gameProc.Id -l $HookScript
+        $FridaArgs = @("-p", $gameProc.Id, "-l", $HookScript)
+        if (-not $NoDump) {
+            # il2cpp class/method dump through the game's own exports (dump.cs); __OUT_DIR__ is filled in per run
+            $OutDir = Join-Path $Root "data\il2cpp_dump"
+            New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+            $Run = Join-Path $OutDir "frida_il2cpp_dump.run.js"
+            $Js = (Get-Content (Join-Path $Root "client\frida_il2cpp_dump.js") -Raw).Replace("__OUT_DIR__", $OutDir.Replace("\", "\\"))
+            [System.IO.File]::WriteAllText($Run, $Js, (New-Object System.Text.UTF8Encoding $false))
+            $FridaArgs += @("-l", $Run)
+        }
+        & $Frida @FridaArgs
     }
 } finally {
     if ($ServerProc -and -not $ServerProc.HasExited) {

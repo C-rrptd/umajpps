@@ -121,6 +121,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                 "race_point_recovery_time": 7200,
                 "race_point_recovery_unit_value": 1,
                 "single_mode_trainer_point_use_value": 30,
+                "gacha_movie_load_timeout": int(get_variable(db_path, "client.gacha_movie_load_timeout")),
             },
             "user_info": {
                 "viewer_id": acc["viewer_id"],

@@ -85,3 +85,12 @@ def test_jp_shape_fills_unwired_endpoints(tmp_path: Path) -> None:
 def test_conform_keeps_handler_values_and_flips_list_dict() -> None:
     sch = {"t": "map", "f": {"a": {"t": "int", "d": 0}, "m": {"t": "map", "f": {"x": {"t": "str", "d": ""}}}}}
     assert jp_schema._conform({"a": 5, "m": []}, sch) == {"a": 5, "m": {"x": ""}}
+
+
+def test_common_define_sends_gacha_movie_load_timeout(tmp_path: Path) -> None:
+    """The client reads 0 when this field is missing and drops a banner's movie at once (\"no movie\" on banner switch)."""
+    c = _client(tmp_path)
+    with c:
+        vid = _signup(c)
+        d = c.post("/umamusume/load/index", json={"viewer_id": vid}).json()["data"]
+        assert d["common_define"]["gacha_movie_load_timeout"] >= 1000

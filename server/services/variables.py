@@ -11,6 +11,14 @@ from server.db import db_session, utc_now_iso
 
 DEFAULT_VARIABLES: list[dict[str, Any]] = [
     {
+        "key": "client.gacha_movie_load_timeout",
+        "value_type": "int",
+        "default_value": "30000",
+        "min_value": "1",
+        "max_value": "3600000",
+        "description": "common_define.gacha_movie_load_timeout. 0 (field missing) makes the gacha screen give up on a banner's movie at once -> \"no movie\" when switching banners. Unit unknown to the client dump, so this is large for either seconds or ms.",
+    },
+    {
         "key": "gacha.ssr_rate",
         "value_type": "float",
         "default_value": "0.03",

@@ -9,6 +9,9 @@ Waits until the code is unpacked (low entropy) and the metadata is in memory, th
   dump.log               what it is waiting on, step by step (send this when nothing gets dumped)
   dump_info.json         base address (enter it when Il2CppDumper asks for the dump address), sizes, version
 Skips when this build was already dumped; --force redoes it.
+The image is written FIRST, so REA/Ghidra get a dll even when the metadata cannot be found. If the metadata is not in memory
+after 3 scans, the (still encrypted) global-metadata.dat from the game folder is copied instead and dump_info.json says so.
+Then run client/dump_names.py to turn dump.cs into an RVA -> name table for REA.
 """
 from __future__ import annotations
 
@@ -215,6 +218,13 @@ def dump_image(proc: Proc, base: int, info: dict, out: Path) -> None:
         f.write(head)
 
 
+def disk_metadata(dll_path: str) -> Path | None:
+    """The game's own (encrypted) metadata file, next to GameAssembly.dll."""
+    for p in Path(dll_path).parent.glob("*_Data/il2cpp_data/Metadata/global-metadata.dat"):
+        return p
+    return None
+
+
 class Log:
     """Print and append to dump.log; a line identical to the previous one is skipped so waiting does not flood the file."""
     def __init__(self, path: Path) -> None:
@@ -244,7 +254,7 @@ def main() -> int:
     log = Log(args.out / "dump.log")
     log(f"started: pid={args.pid or 'auto'} wait={args.wait} python={sys.version.split()[0]}")
     stamp_file = args.out / "dump_info.json"
-    deadline, last_scan = time.time() + args.timeout, 0.0
+    deadline, last_scan, imaged, scans = time.time() + args.timeout, 0.0, False, 0
     while True:
         try:
             pid = args.pid or find_pid(GAME_EXE)
@@ -267,20 +277,34 @@ def main() -> int:
                     log(f"waiting: {MODULE} at {hex(base)} still looks packed (.text entropy >= 7); get to the title screen")
                 elif time.time() - last_scan > 10:
                     last_scan = time.time()
-                    log("code is unpacked, scanning process memory for il2cpp metadata ...")
+                    img = args.out / "GameAssembly_dump.dll"
+                    if not imaged:
+                        log("code is unpacked, dumping the image first ...")
+                        dump_image(proc, base, info, img)
+                        imaged = True
+                        log(f"image written: {img} ({info['size_of_image']} bytes, base {hex(base)})")
+                    log("scanning process memory for il2cpp metadata ...")
                     meta = scan_metadata(proc)
-                    if not meta:
-                        log("metadata not found in memory yet")
-                    else:
+                    scans += 1
+                    extra = {}
+                    if meta:
                         data, version, addr = meta
-                        decrypted = b"mscorlib" in data
                         (args.out / "global-metadata.dat").write_bytes(data)
-                        dump_image(proc, base, info, args.out / "GameAssembly_dump.dll")
+                        extra = {"metadata_version": version, "metadata_address": hex(addr), "metadata_size": len(data),
+                                 "metadata_readable": b"mscorlib" in data}
+                    elif scans < 3:
+                        log("metadata not found in memory yet")
+                    else:  # ponytail: encrypted disk copy, not decrypted; REA still works from dump.cs names + the image
+                        src = disk_metadata(path)
+                        if src:
+                            (args.out / "global-metadata.dat").write_bytes(src.read_bytes())
+                        extra = {"metadata_readable": False, "metadata_source": str(src) if src else "none found"}
+                        log(f"metadata is not in memory; copied the encrypted disk file: {src}")
+                    if extra:
                         stamp_file.write_text(json.dumps({**stamp, "pid": pid, "base": hex(base), "size_of_image": info["size_of_image"],
-                                                          "metadata_version": version, "metadata_address": hex(addr), "metadata_size": len(data),
-                                                          "metadata_readable": decrypted, "time": int(time.time())}, indent=2))
-                        log(f"done: {args.out}; Il2CppDumper dump address {hex(base)}; metadata v{version}, {len(data)} bytes"
-                            + ("" if decrypted else "; WARNING: no readable names in it, still encrypted?"))
+                                                          "time": int(time.time()), **extra}, indent=2))
+                        log(f"done: {args.out}; dump address {hex(base)}"
+                            + ("" if extra.get("metadata_readable") else "; metadata NOT readable (image is fine for REA)"))
                         return 0
         except Exception:  # keep waiting, but leave the full traceback in dump.log so a crash is never silent
             log("error: " + traceback.format_exc().strip().replace("\n", " | "))

@@ -280,7 +280,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         m = app.state.master
         now = int(time.time())
         # Admin pick + admin extras + every running banner (chara/support/paid) whose intro movie is in the manifest.
-        want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + m.running_gacha_with_movie(now, 100)))
+        running = [] if gacha.get_flag(cfg.db_path, gacha.EXCLUSIVE_KEY) and chosen > 0 else m.running_gacha_with_movie(now, 100)
+        want = list(dict.fromkeys(([chosen] if chosen > 0 else []) + gacha.get_extra_ids(cfg.db_path) + running))
+        hidden = set(gacha.get_extra_ids(cfg.db_path, gacha.HIDDEN_KEY))
+        want = [i for i in want if i not in hidden]
         movies = m.gacha_movie_ids()
         # A banner without a movie ends in "video load failed -> back to title" the moment the client switches to it: never list one
         # next to a banner that works. If none has a movie, list only the first (nothing to switch to).

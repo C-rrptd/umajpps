@@ -214,3 +214,21 @@ def test_admin_grant_all_support_cards_and_mlb(tmp_path: Path) -> None:
         with db_session(tmp_path / "t.db") as conn:
             rows = conn.execute("SELECT support_card_id, limit_break_count FROM user_support_cards WHERE viewer_id = ? AND support_card_id IN (30001, 30002, 30003)", (vid,)).fetchall()
         assert {r[0]: r[1] for r in rows} == {30001: 4, 30002: 4, 30003: 4}
+
+
+def test_hidden_banner_never_listed_even_if_extra(tmp_path: Path) -> None:
+    with _client(tmp_path, ["movie/m/gacha/30001/gacha_30001_1.usm", "movie/m/gacha/30002/gacha_30002_1.usm"]) as c:
+        c.put("/admin/api/gacha/extra-banners", json={"ids": [30001, 30002]})
+        assert set(_ids(c)) == {30001, 30002}
+        c.put("/admin/api/gacha/hidden-banners", json={"ids": [30002]})
+        assert _ids(c) == [30001]
+        assert c.get("/admin/api/overview").json()["hidden_banner_ids"] == [30002]
+
+
+def test_exclusive_lock_lists_only_the_pick(tmp_path: Path) -> None:
+    with _client(tmp_path, ["movie/m/gacha/30001/gacha_30001_1.usm", "movie/m/gacha/30002/gacha_30002_1.usm"]) as c:
+        c.put("/admin/api/variables/gacha.active_banner_id", json={"value": "30001"})
+        c.put("/admin/api/gacha/extra-banners", json={"ids": []})
+        c.put("/admin/api/gacha/exclusive", json={"on": True})
+        assert _ids(c) == [30001]
+        assert c.get("/admin/api/overview").json()["gacha_exclusive"] is True

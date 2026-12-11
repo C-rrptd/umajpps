@@ -95,6 +95,16 @@ def register_extra(router: APIRouter) -> None:
         gacha.set_extra_ids(S(request).db_path, [int(i) for i in body.get("ids", []) if int(i) > 0])
         return {"status": "saved"}
 
+    @router.put("/api/gacha/exclusive")
+    def put_exclusive(body: dict[str, Any], request: Request) -> dict[str, str]:
+        gacha.set_flag(S(request).db_path, gacha.EXCLUSIVE_KEY, bool(body.get("on")))
+        return {"status": "saved"}
+
+    @router.put("/api/gacha/hidden-banners")
+    def put_hidden_banners(body: dict[str, Any], request: Request) -> dict[str, str]:
+        gacha.set_extra_ids(S(request).db_path, [int(i) for i in body.get("ids", []) if int(i) > 0], gacha.HIDDEN_KEY)
+        return {"status": "saved"}
+
     @router.get("/api/live")
     def live_state(request: Request) -> dict[str, Any]:
         names = request.app.state.master._names(6)

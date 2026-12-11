@@ -36,16 +36,31 @@ def save_slots(db_path: Path, slots: list[int], change_all: bool, kind: str = "t
                      "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, "1" if change_all else "0"))
 
 
-def get_extra_ids(db_path: Path) -> list[int]:
+def get_extra_ids(db_path: Path, key: str = "gacha.extra_ids") -> list[int]:
     with db_session(db_path) as conn:
-        r = conn.execute("SELECT value FROM admin_kv WHERE key = 'gacha.extra_ids'").fetchone()
+        r = conn.execute("SELECT value FROM admin_kv WHERE key = ?", (key,)).fetchone()
     return [int(x) for x in (r["value"] if r else "").replace(" ", "").split(",") if x.isdigit()]
 
 
-def set_extra_ids(db_path: Path, ids: list[int]) -> None:
+def set_extra_ids(db_path: Path, ids: list[int], key: str = "gacha.extra_ids") -> None:
     with db_session(db_path) as conn:
-        conn.execute("INSERT INTO admin_kv (key, value) VALUES ('gacha.extra_ids', ?) "
-                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (",".join(str(i) for i in ids),))
+        conn.execute("INSERT INTO admin_kv (key, value) VALUES (?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, ",".join(str(i) for i in ids)))
+
+
+def get_flag(db_path: Path, key: str) -> bool:
+    with db_session(db_path) as conn:
+        r = conn.execute("SELECT value FROM admin_kv WHERE key = ?", (key,)).fetchone()
+    return bool(r and r["value"] == "1")
+
+
+def set_flag(db_path: Path, key: str, on: bool) -> None:
+    with db_session(db_path) as conn:
+        conn.execute("INSERT INTO admin_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, "1" if on else "0"))
+
+
+EXCLUSIVE_KEY = "gacha.exclusive"  # list only the picked banner + extras: no auto-added running banners, so one pick = no switching
+HIDDEN_KEY = "gacha.hidden_ids"  # banners that never appear, even when running or picked as extras
 
 
 def exec_gacha(

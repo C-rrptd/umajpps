@@ -70,7 +70,9 @@ def build_admin_router() -> APIRouter:
             "active_banner_id": int(variables.get_variable(settings.db_path, "gacha.active_banner_id")),
             "extra_banner_ids": gacha.get_extra_ids(settings.db_path),
             "active_event_id": int(variables.get_variable(settings.db_path, "event.active_story_event_id")),
-            "banners": [{**b, "has_movie": b["id"] in movies if movies else None} for b in master.list_gacha_banners(limit=150)],
+            "gacha_exclusive": gacha.get_flag(settings.db_path, gacha.EXCLUSIVE_KEY),
+            "hidden_banner_ids": gacha.get_extra_ids(settings.db_path, gacha.HIDDEN_KEY),
+            "banners": [{**b, "has_movie": b["id"] in movies if movies else None} for b in master.list_gacha_banners(limit=5000)],  # all of them: old banners must be pickable
             "events": master.list_story_events(limit=100),
             "variables": variables.list_variables(settings.db_path),
             "audit_log": variables.get_audit_log(settings.db_path, limit=30),

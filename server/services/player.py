@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from server.services import pieces as pieces_svc
+from server.services import upgrades
 from server.db import db_session, utc_now_iso
 from server.services import decks as decks_svc, veterans
 
@@ -70,7 +71,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                 "card_id": r["card_id"],
                 "rarity": master.valid_card_rarity(r["card_id"], r["rarity"]) if master is not None else r["rarity"],
                 "talent_level": r["talent_level"],
-                "skill_data_array": [],
+                "skill_data_array": upgrades.card_skills(db_path, viewer_id, r["card_id"]),
                 "create_time": r["created_at"],
             }
             for r in conn.execute(

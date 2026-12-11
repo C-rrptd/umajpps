@@ -113,6 +113,7 @@ def exec_gacha(
         )
 
         results: list[dict[str, Any]] = []
+        statue: dict[int, int] = {}  # item_id -> amount a duplicate trainee paid out this call
         for idx in range(draw_num):
             roll = rng.random()
             # Guarantee at least SR on 10th pull of a 10-pull
@@ -135,6 +136,7 @@ def exec_gacha(
             card_type = int(picked.get("card_type", 1))
             new_flag = 0
             pieces = 0
+            item_cat = item_id = item_num = 0
 
             if card_type == 1:
                 exists = conn.execute(
@@ -153,6 +155,11 @@ def exec_gacha(
                 else:  # duplicate trainee: becomes pieces of that card (piece id == card id)
                     pieces = master.duplicate_pieces(card_id, target_rarity)
                     pieces_svc.add(conn, viewer_id, card_id, pieces)
+                    item_cat, item_id, item_num = master.gacha_piece_item(target_rarity)  # goddess statue (item 115)
+                    conn.execute("INSERT INTO user_items (viewer_id, item_id, number) VALUES (?, ?, ?) "
+                                 "ON CONFLICT(viewer_id, item_id) DO UPDATE SET number = MIN(2000000000, number + excluded.number)",
+                                 (viewer_id, item_id, item_num))
+                    statue[item_id] = statue.get(item_id, 0) + item_num
             else:
                 exists = conn.execute(
                     "SELECT stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?",
@@ -179,10 +186,10 @@ def exec_gacha(
                     "card_type": card_type,
                     "card_id": card_id,
                     "piece_id": card_id if pieces else 0,
-                    "common_item_category": 0,
-                    "common_item_id": 0,
+                    "common_item_category": item_cat,
+                    "common_item_id": item_id,
                     "convert_piece_num": pieces if card_type == 1 else (0 if new_flag else 5),
-                    "convert_common_item_num": 0 if (new_flag or card_type == 1) else 1,
+                    "convert_common_item_num": item_num if card_type == 1 else (0 if new_flag else 1),
                     "additional_piece_num": 0,
                     "new_flag": new_flag,
                     "win_prize": target_rarity,
@@ -202,7 +209,7 @@ def exec_gacha(
             "bonus_item_array": [],
             "coin_info": {"coin": acc["coin"], "fcoin": new_fcoin},
             "reward_summary_info": None,
-            "item_list": [],
+            "item_list": [{"item_id": i, "number": conn.execute("SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, i)).fetchone()["number"]} for i in statue],
             "limit_item_info": None,
             "continuous_daily_gacha_state": 0,
             "continuous_daily_gacha_count": 0,

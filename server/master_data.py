@@ -341,6 +341,20 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def gacha_piece_item(self, rarity: int) -> tuple[int, int, int]:
+        """(item_category, item_id, number) a duplicate trainee also pays out (master gacha_piece: 97/115 = goddess statue)."""
+        fallback = (97, 115, {1: 1, 2: 3, 3: 20}.get(rarity, 1))
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return fallback
+        try:
+            row = conn.execute("SELECT item_category, item_id, piece_num FROM gacha_piece WHERE rarity = ?", (rarity,)).fetchone()
+            return (int(row[0]), int(row[1]), int(row[2])) if row and row[1] else fallback
+        except sqlite3.Error:
+            return fallback
+        finally:
+            conn.close()
+
     def valid_card_rarity(self, card_id: int, rarity: int) -> int:
         """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
         conn = self._connect_ro(self.master_mdb_path)

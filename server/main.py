@@ -22,9 +22,11 @@ from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
 from server.services import career_prep, decks, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import upgrades
 from server.services.variables import get_variable, seed_default_variables
 
 
+jp_features.HANDLERS.update(upgrades.HANDLERS)  # card/item upgrade + sell endpoints
 _ENDPOINT: contextvars.ContextVar[str] = contextvars.ContextVar("umaps_endpoint", default="")
 _NO_CONFORM = ("tool/",)  # auth/bootstrap replies stay exactly as built
 

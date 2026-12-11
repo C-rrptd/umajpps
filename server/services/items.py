@@ -149,6 +149,22 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
     return out
 
 
+def limit_break_support(db_path: Path, viewer_id: int, req: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    """support_card/limit_break_item: spend limit-break items on one owned card (max 4 breaks)."""
+    cid, item_id, n = int(req.get("support_card_id", 0)), int(req.get("limit_break_item_id", 0)), max(1, int(req.get("limit_break_count", 1)))
+    with db_session(db_path) as conn:
+        card = conn.execute("SELECT * FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, cid)).fetchone()
+        if card is None:
+            raise KeyError(f"Support card not owned: {cid}")
+        lb = min(4, card["limit_break_count"] + n)
+        conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND support_card_id = ?", (lb, viewer_id, cid))
+        if item_id:
+            conn.execute("UPDATE user_items SET number = MAX(0, number - ?) WHERE viewer_id = ? AND item_id = ?", (n, viewer_id, item_id))
+        left = conn.execute("SELECT item_id, number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, item_id)).fetchone()
+    card_out = {**{k: card[k] for k in card.keys()}, "limit_break_count": lb}
+    return {**base, "support_card_data": card_out, "item_data_array": [dict(left)] if left else []}
+
+
 def live_state(db_path: Path, viewer_id: int) -> dict[str, Any]:
     with db_session(db_path) as conn:
         acc = conn.execute("SELECT coin, fcoin, tp, rp FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone()

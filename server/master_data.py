@@ -280,6 +280,18 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def support_card_ids(self, limit: int) -> list[int]:
+        """First `limit` SSR support card ids in master.mdb; [] when there is no master file."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [int(r[0]) for r in conn.execute("SELECT id FROM support_card_data WHERE rarity = 3 ORDER BY id LIMIT ?", (limit,))]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
     def has_id(self, table: str, row_id: int) -> bool:
         """True if master.mdb has `table`.id == row_id. No master file or table -> True (cannot judge). `table` is a code constant, never user input."""
         conn = self._connect_ro(self.master_mdb_path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import items, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import career_prep, items, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -304,6 +305,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # movie in manifest but file not on disk fails the same way: nothing playable -> one banner only, no switching
             ids = [i for i in ids if i in playable] or sorted(playable & m.regular_gacha_ids(), reverse=True) or ids[:1]
         ids = ids[:10] or [i for i in (m.latest_gacha_id(1, now), m.latest_gacha_id(2, now)) if i] or [1]  # an empty list crashes the client
+        if cfg.asset_dir.is_dir() and movies:  # WARNING level on purpose: uvicorn shows it, and it names the exact file the client will fail on
+            gaps = assets.banner_missing(m, cfg.asset_dir, ids)
+            logging.getLogger("umaps.banners").warning("gacha/index lists %s; missing in dat: %s", ids, gaps or "nothing")
         base = schema.response_for("gacha/load", schema_path) or {}
         tmpl = schema.default_of("Gallop.GachaInfoList", schema_path) or {}
         base["gacha_info_list"] = [{**tmpl, "id": gid, "is_daily_draw_end": 0} for gid in ids]
@@ -346,7 +350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def single_mode_start(request: Request) -> Response:
         req, fmt = await _parse(request)
         vid = int(req["viewer_id"])
-        common = req.get("single_mode_start_request_common", req)
+        common = req.get("start_chara") or req.get("single_mode_start_request_common") or req  # the JP client nests the pick under start_chara
         res = training.start_run(
             cfg.db_path,
             viewer_id=vid,
@@ -517,6 +521,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data["trained_chara_array"] = veterans.trained_chara_list(cfg.db_path, _vid(req), app.state.master)
+        elif data is None and endpoint.startswith("pre_single_mode/"):
+            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            data = career_prep.build(endpoint, cfg.db_path, app.state.master, _vid(req), base)
+        elif data is None and endpoint == "support_card/limit_break_item":
+            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            try:
+                data = items.limit_break_support(cfg.db_path, _vid(req), req, base)
+            except KeyError:
+                data = base
         elif data is None and endpoint == "item/index":
             data = {"item_list": items.list_items(cfg.db_path, _vid(req))}
         elif data is None and endpoint in ("item/exchange", "item/exchange_multi"):

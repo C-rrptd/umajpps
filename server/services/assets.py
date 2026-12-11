@@ -204,3 +204,16 @@ def playable_gacha_ids(master: MasterDataStore, asset_dir: Path) -> set[int]:
         g = r["g"]
         ok[g] = ok.get(g, True) and sizes.get(r["h"], 0) == (expected[r["h"]] or sizes.get(r["h"], 0) or -1)
     return {g for g, good in ok.items() if good}
+
+
+def banner_missing(master: MasterDataStore, asset_dir: Path, banner_ids: list[int]) -> dict[int, list[str]]:
+    """{banner id: manifest names whose file is absent or the wrong size in dat}; banners with nothing missing are left out."""
+    wanted = set(banner_ids)
+    out: dict[int, list[str]] = {}
+    for r in master.gacha_movies():
+        if r["g"] not in wanted:
+            continue
+        f = _disk_bundle_path(asset_dir, r["h"])
+        if not f.is_file() or (r["l"] and f.stat().st_size != r["l"]):
+            out.setdefault(r["g"], []).append(r["n"])
+    return out

@@ -179,6 +179,30 @@ def build_admin_router() -> APIRouter:
             maxed = conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND limit_break_count < ?", (items.MAX_LB, viewer_id, items.MAX_LB)).rowcount if body.mlb else 0
         return {"granted": added, "maxed": maxed}
 
+    @router.get("/api/banners/diagnose")
+    def diagnose_banners(request: Request, ids: str = "") -> dict[str, Any]:
+        """Per banner: every manifest movie row, whether it is in dat at the manifest size, and what the CDN answers (HEAD).
+        Open /admin/api/banners/diagnose after a "no movie" error; the first row with disk=false and a 200 cdn is the file to fetch."""
+        import httpx
+        from server.services import movie_fetch
+
+        st, m = request.app.state.settings, request.app.state.master
+        want = {int(x) for x in ids.split(",") if x.strip().isdigit()}
+        rows = [r for r in m.gacha_movies() if not want or r["g"] in want][:60]
+        out = []
+        for r in rows:
+            f = assets._disk_bundle_path(st.asset_dir, r["h"])
+            cdn = {}
+            for base in movie_fetch._hosts(st.cdn_host):
+                for folder in movie_fetch._FOLDERS:
+                    try:
+                        cdn[f"{base}/{folder}"] = httpx.head(f"{base}/dl/resources/{folder}/{r['h'][:2]}/{r['h']}", timeout=10, follow_redirects=True).status_code
+                    except httpx.HTTPError as e:
+                        cdn[f"{base}/{folder}"] = type(e).__name__
+            out.append({"banner": r["g"], "name": r["n"], "hash": r["h"], "manifest_size": r["l"],
+                        "disk": f.is_file() and (not r["l"] or f.stat().st_size == r["l"]), "disk_size": f.stat().st_size if f.is_file() else 0, "cdn": cdn})
+        return {"asset_dir": str(st.asset_dir), "cdn_host": st.cdn_host, "movies": out}
+
     @router.get("/api/assets/lookup")
     def lookup_asset(q: str, request: Request) -> dict[str, Any]:
         return assets.resolve_local_asset(

@@ -9,7 +9,7 @@ from typing import Any
 
 from server.services import pieces as pieces_svc
 from server.db import db_session, utc_now_iso
-from server.services import veterans
+from server.services import decks as decks_svc, veterans
 
 
 # Client dereferences these without a null check (dump.cs: LoginResponse.CommonResponse), so null -> NullReferenceException.
@@ -162,7 +162,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             ],
             "card_list": cards,
             "support_card_list": supports,
-            "support_card_deck_array": [],
+            "support_card_deck_array": decks_svc.list_decks(db_path, viewer_id),
             "last_select_support_card_deck_id": 1,
             "item_list": items,
             "piece_list": pieces_svc.listing(conn, viewer_id),

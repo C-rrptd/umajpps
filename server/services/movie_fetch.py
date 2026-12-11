@@ -31,6 +31,26 @@ _queue: list[tuple[str, int, Path, str]] = []
 _worker: threading.Thread | None = None
 
 
+def _hosts(host: str) -> list[str]:
+    """The configured CDN host first, then its sibling: the JP server_list names a "-game-" (in-game) and an "-app-" resource host."""
+    alt = host.replace("-game-", "-app-") if "-game-" in host else host.replace("-app-", "-game-")
+    return list(dict.fromkeys([host, alt]))
+
+
+def _from_proxy_cache(h: str, dest: Path, size: int) -> bool:
+    """A movie the client already pulled through /dl lives in data/dl_cache; move it into dat instead of downloading it twice."""
+    root = Path(os.getenv("UMAPS_DL_CACHE", str(Path(__file__).resolve().parents[2] / "data" / "dl_cache")))
+    for folder in _FOLDERS:
+        src = root / "resources" / folder / h[:2] / h
+        if src.is_file() and src.stat().st_size > 0 and (not size or src.stat().st_size == size):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(h + ".part")
+            tmp.write_bytes(src.read_bytes())
+            tmp.replace(dest)
+            return True
+    return False
+
+
 def _get(url: str) -> bytes | None:
     try:
         r = httpx.get(url, timeout=120, follow_redirects=True)
@@ -41,17 +61,20 @@ def _get(url: str) -> bytes | None:
 
 def _download(h: str, size: int, asset_dir: Path, host: str) -> bool:
     dest = _disk_bundle_path(asset_dir, h)
-    for folder in _FOLDERS:
-        url = f"{host}/dl/resources/{folder}/{h[:2]}/{h}"
-        data = _get(url)
-        if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
-            log.warning("movie %s: %s -> %s", h, url, "no 200 reply" if not data else f"got {len(data)} bytes, manifest says {size}")
-            continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(h + ".part")
-        tmp.write_bytes(data)
-        tmp.replace(dest)
+    if _from_proxy_cache(h, dest, size):
         return True
+    for base in _hosts(host):
+        for folder in _FOLDERS:
+            url = f"{base}/dl/resources/{folder}/{h[:2]}/{h}"
+            data = _get(url)
+            if not data or (size and len(data) != size):  # truncated or the wrong file: never write it into dat
+                log.warning("movie %s: %s -> %s", h, url, "no 200 reply" if not data else f"got {len(data)} bytes, manifest says {size}")
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(h + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(dest)
+            return True
     return False
 
 

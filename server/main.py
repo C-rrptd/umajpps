@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,10 +19,14 @@ from server.config import Settings, get_settings
 from server.db import db_session, init_db
 from server.master_data import MasterDataStore
 from server.models import wrap_response
-from server import schema
+from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import career_prep, items, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import career_prep, decks, items, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
+
+
+_ENDPOINT: contextvars.ContextVar[str] = contextvars.ContextVar("umaps_endpoint", default="")
+_NO_CONFORM = ("tool/",)  # auth/bootstrap replies stay exactly as built
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -120,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         raw = await request.body()
         ct = request.headers.get("content-type", "")
         parsed, fmt = decode_request(raw, content_type=ct)
+        _ENDPOINT.set(request.url.path.removeprefix("/umamusume").strip("/"))
         # Admin "Play as": every endpoint must act on the account load/index showed, not the id the client sent.
         active = int(get_variable(cfg.db_path, "account.active_viewer_id"))
         if active > 0:
@@ -140,6 +146,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         result_code: int = 1,
         error_message: str = "",
     ) -> Response:
+        ep = _ENDPOINT.get()
+        if result_code == 1 and ep and not ep.startswith(_NO_CONFORM):
+            data = jp_schema.conform(ep, data)  # real JP reply shape: no missing fields, no null where the client wants an object
         payload = wrap_response(
             viewer_id=viewer_id,
             sid=sid,
@@ -357,8 +366,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             card_id=int(common.get("card_id", 100101)),
             scenario_id=int(common.get("scenario_id", 1)),
             seed=int(common.get("seed", cfg.default_seed)),
+            start=common,
+            master=app.state.master,
         )
         return _reply(vid, req.get("sid", ""), _full("single_mode/start", res), fmt)
+
+    @app.post("/umamusume/single_mode/load")
+    @app.post("/single_mode/load")
+    async def single_mode_load(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = _vid(req)
+        res = training.load_run(cfg.db_path, vid, app.state.master) or {}
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), _full("single_mode/load", res), fmt)
+
+    @app.post("/umamusume/support_card_deck/change_party")
+    @app.post("/support_card_deck/change_party")
+    async def deck_change_party(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = _vid(req)
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), decks.change_party(cfg.db_path, vid, req), fmt)
+
+    @app.post("/umamusume/support_card_deck/change_name")
+    @app.post("/support_card_deck/change_name")
+    async def deck_change_name(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = _vid(req)
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), decks.change_name(cfg.db_path, vid, req), fmt)
+
+    @app.post("/umamusume/support_card_deck/index")
+    @app.post("/support_card_deck/index")
+    async def deck_index(request: Request) -> Response:
+        req, fmt = await _parse(request)
+        vid = _vid(req)
+        lenders = career_prep.friend_support(cfg.db_path, vid, app.state.master, cfg.db_path.parent / "response_schema.json")
+        lenders["rental_support_card_info"] = {"rental_num": 0, "campaign_rental_support_data_id": 0}
+        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), lenders, fmt)
 
     @app.post("/umamusume/single_mode/exec_command")
     @app.post("/single_mode/exec_command")
@@ -371,6 +413,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             viewer_id=vid,
             single_mode_chara_id=int(common["single_mode_chara_id"]),
             command_id=int(common["command_id"]),
+            master=app.state.master,
         )
         return _reply(vid, req.get("sid", ""), res, fmt)
 

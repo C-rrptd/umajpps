@@ -61,6 +61,6 @@ def test_card_giver_accepts_chara_id_and_duplicates_still_give(tmp_path: Path) -
         assert c.post(f"/admin/api/accounts/{vid}/cards", json={"card_id": 30019}).json()["status"] == "duplicate"
         with db_session(db) as conn:
             assert conn.execute("SELECT number FROM user_pieces WHERE piece_id = 100501").fetchone()[0] == 20
-            assert conn.execute("SELECT stock FROM user_support_cards WHERE support_card_id = 30019").fetchone()[0] == 2
+            assert tuple(conn.execute("SELECT limit_break_count, stock FROM user_support_cards WHERE support_card_id = 30019").fetchone()) == (1, 1)  # duplicate = one limit break
     finally:
         c.__exit__(None, None, None)

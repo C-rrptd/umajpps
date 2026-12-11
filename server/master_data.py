@@ -601,6 +601,9 @@ class MasterDataStore:
                 break
         return out
 
+    def all_support_card_ids(self) -> list[int]:
+        return self._ids("SELECT id FROM support_card_data ORDER BY id")
+
     def list_charas(self) -> list[dict[str, Any]]:
         return [{"id": i, "name": n} for i, n in sorted(self._names(6).items())]
 

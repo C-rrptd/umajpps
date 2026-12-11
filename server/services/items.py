@@ -70,6 +70,22 @@ def _exchange_entries(req: dict[str, Any]) -> list[tuple[int, int]]:
 from server.services import pieces as pieces_svc  # noqa: E402
 
 TRAINEE_CARD, SUPPORT_CARD = 50, 51  # item_exchange.change_item_category; every other category except 102 (pieces) is an item_data id
+MAX_LB = 4  # support card limit break count at MLB
+
+
+def add_support_copies(conn: Any, viewer_id: int, card_id: int, n: int, now: str) -> dict[str, Any]:
+    """Give `n` copies of a support card. The first copy of an unowned card is the card; every further copy is one limit break.
+    Copies past MLB go to stock. Returns {new, before, after, over} (limit break counts, copies sent to stock)."""
+    row = conn.execute("SELECT limit_break_count FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, card_id)).fetchone()
+    new = row is None
+    if new:
+        conn.execute("INSERT INTO user_support_cards (viewer_id, support_card_id, stock, possess_time) VALUES (?, ?, 1, ?)", (viewer_id, card_id, now))
+        n -= 1
+    before = 0 if new else row["limit_break_count"]
+    after = min(MAX_LB, before + n)
+    over = max(0, before + n - MAX_LB)
+    conn.execute("UPDATE user_support_cards SET limit_break_count = ?, stock = stock + ? WHERE viewer_id = ? AND support_card_id = ?", (after, over, viewer_id, card_id))
+    return {"new": new, "before": before, "after": after, "over": over}
 
 
 def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
@@ -78,7 +94,8 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
     shortcut: payment is capped at what is owned (never blocks, never negative); piece rewards (cat 102) and a duplicate
     trainee card are skipped, add a piece table / conversion if they matter."""
     now = utc_now_iso()
-    got: dict[str, list[dict[str, Any]]] = {"add_item_list": [], "add_card_list": [], "add_support_card_list": [], "add_support_card_num_array": []}
+    got: dict[str, list[dict[str, Any]]] = {"add_item_list": [], "add_card_list": [], "add_support_card_list": [], "add_support_card_num_array": [],
+                                           "add_support_card_limit_break_array": []}
     paid = 0
     with db_session(db_path) as conn:
         for ex, n in _exchange_entries(req):
@@ -91,14 +108,15 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
             if cid <= 0:
                 continue
             if cat == SUPPORT_CARD and master.has_id("support_card_data", cid):
-                have = conn.execute("SELECT 1 FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, cid)).fetchone()
-                if have:  # duplicate: stock up, the client shows it as "+N" not as a new card
-                    conn.execute("UPDATE user_support_cards SET stock = stock + ? WHERE viewer_id = ? AND support_card_id = ?", (num, viewer_id, cid))
-                    got["add_support_card_num_array"].append({"support_card_id": cid, "number": num, "item_type": cat})
-                else:
-                    conn.execute("INSERT INTO user_support_cards (viewer_id, support_card_id, stock, possess_time) VALUES (?, ?, ?, ?)", (viewer_id, cid, num, now))
-                    got["add_support_card_list"].append({"viewer_id": viewer_id, "support_card_id": cid, "exp": 0, "limit_break_count": 0,
-                                                         "favorite_flag": 0, "stock": num, "possess_time": now})
+                r = add_support_copies(conn, viewer_id, cid, num, now)
+                if r["new"]:
+                    got["add_support_card_list"].append({"viewer_id": viewer_id, "support_card_id": cid, "exp": 0, "limit_break_count": r["after"],
+                                                         "favorite_flag": 0, "stock": 1 + r["over"], "possess_time": now})
+                if r["after"] != r["before"]:  # a duplicate upgrades the card; the client plays the limit-break result from this entry
+                    got["add_support_card_limit_break_array"].append({"support_card_id": cid, "before_limit_break_count": r["before"],
+                                                                      "after_limit_break_count": r["after"], "is_send_stock": r["over"] > 0, "is_send_present": False})
+                if r["over"] and not r["new"]:  # already MLB: the extra copies are stock
+                    got["add_support_card_num_array"].append({"support_card_id": cid, "number": r["over"], "item_type": cat})
             elif cat == TRAINEE_CARD and master.has_id("card_data", cid):
                 rarity = master.valid_card_rarity(cid, 3)
                 copies = max(1, num)

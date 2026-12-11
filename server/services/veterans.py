@@ -9,7 +9,7 @@ from server.db import db_session, utc_now_iso
 from server.master_data import MasterDataStore
 
 STARTERS = 6  # parents cannot share the trainee's character, so give more than two
-_FALLBACK = (100101, 100201, 100301)
+_FALLBACK = (100101, 100201, 100301, 100401, 100601, 100701)  # six distinct characters, so any trainee still leaves two parents
 _APTITUDES = (
     "proper_distance_short", "proper_distance_mile", "proper_distance_middle", "proper_distance_long",
     "proper_running_style_nige", "proper_running_style_senko", "proper_running_style_sashi",
@@ -17,7 +17,7 @@ _APTITUDES = (
 )
 
 
-def _seed(conn: Any, viewer_id: int, master: MasterDataStore | None) -> None:
+def seed(conn: Any, viewer_id: int, master: MasterDataStore | None) -> None:
     owned = [r["card_id"] for r in conn.execute("SELECT card_id FROM user_cards WHERE viewer_id = ? ORDER BY card_id", (viewer_id,))]
     picked: dict[int, int] = {}  # chara_id -> card_id (card_id = chara_id * 100 + variant)
     for card_id in [*owned, *_FALLBACK]:
@@ -38,7 +38,7 @@ def trained_chara_list(db_path: Path, viewer_id: int, master: MasterDataStore | 
         query = "SELECT * FROM trained_charas WHERE viewer_id = ? ORDER BY trained_chara_id"
         rows = conn.execute(query, (viewer_id,)).fetchall()
         if not rows:
-            _seed(conn, viewer_id, master)
+            seed(conn, viewer_id, master)
             rows = conn.execute(query, (viewer_id,)).fetchall()
 
     out = []

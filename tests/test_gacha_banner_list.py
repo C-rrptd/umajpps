@@ -108,14 +108,15 @@ def test_exchange_ticket_buys_support_card_and_spends_ticket(tmp_path: Path) -> 
         sc = r["reward_summary_info"]["add_support_card_list"]
         assert [s["support_card_id"] for s in sc] == [30002] and sc[0]["stock"] == 1
         assert r["use_item_info"] == {"item_id": 356, "number": 99}  # ticket spent, and it is what the client is told changed
-        r = buy(5523002)  # second copy: stock up, reported as "+1", not as a new card
+        r = buy(5523002)  # second copy: limit-breaks the card (0 -> 1), not a new card and not just stock
         assert r["reward_summary_info"]["add_support_card_list"] == []
-        assert r["reward_summary_info"]["add_support_card_num_array"] == [{"support_card_id": 30002, "number": 1, "item_type": 51}]
+        assert r["reward_summary_info"]["add_support_card_limit_break_array"] == [
+            {"support_card_id": 30002, "before_limit_break_count": 0, "after_limit_break_count": 1, "is_send_stock": False, "is_send_present": False}]
         r = buy(5523900)
         assert [x["card_id"] for x in r["reward_summary_info"]["add_card_list"]] == [100401]
         assert r["use_item_info"] == {"item_id": 356, "number": 97}
         with db_session(tmp_path / "t.db") as conn:
-            assert conn.execute("SELECT stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = 30002", (vid,)).fetchone()[0] == 2
+            assert tuple(conn.execute("SELECT limit_break_count, stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = 30002", (vid,)).fetchone()) == (1, 1)
             assert conn.execute("SELECT 1 FROM user_cards WHERE viewer_id = ? AND card_id = 100401", (vid,)).fetchone()
 
 
@@ -184,3 +185,32 @@ def test_truncated_movie_file_is_not_playable(tmp_path: Path) -> None:
         assert assets.playable_gacha_ids(c.app.state.master, tmp_path / "dat") == set()
         f.write_bytes(b"x")
         assert assets.playable_gacha_ids(c.app.state.master, tmp_path / "dat") == {222}
+
+
+def test_support_duplicates_cap_at_mlb_then_stock(tmp_path: Path) -> None:
+    from server.db import db_session
+    from server.services import items
+
+    with _client(tmp_path, []) as c:
+        c.app.state.master.exchange_row = {5523002: {"change_item_category": 51, "change_item_id": 30002, "change_item_num": 1, "pay_item_id": 356, "pay_item_num": 1}}.get
+        c.app.state.master.has_id = lambda t, i: True
+        vid = c.post("/umamusume/tool/signup", json={"device_id": "t"}).json()["data_headers"]["viewer_id"]
+        items.grant_item(tmp_path / "t.db", vid, 356, 100)
+        for _ in range(5):  # 1 new + 4 limit breaks
+            c.post("/umamusume/item/exchange", json={"viewer_id": vid, "item_exchange_id": 5523002, "exchange_num": 1})
+        r = c.post("/umamusume/item/exchange", json={"viewer_id": vid, "item_exchange_id": 5523002, "exchange_num": 1}).json()["data"]["reward_summary_info"]
+        assert r["add_support_card_limit_break_array"] == [] and r["add_support_card_num_array"] == [{"support_card_id": 30002, "number": 1, "item_type": 51}]
+        with db_session(tmp_path / "t.db") as conn:
+            assert tuple(conn.execute("SELECT limit_break_count, stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = 30002", (vid,)).fetchone()) == (4, 2)
+
+
+def test_admin_grant_all_support_cards_and_mlb(tmp_path: Path) -> None:
+    from server.db import db_session
+
+    with _client(tmp_path, []) as c:
+        c.app.state.master.all_support_card_ids = lambda: [30001, 30002, 30003]
+        vid = c.post("/umamusume/tool/signup", json={"device_id": "t"}).json()["data_headers"]["viewer_id"]  # owns 30001 at LB 0
+        assert c.post(f"/admin/api/accounts/{vid}/support_cards", json={"all": True, "mlb": True}).json() == {"granted": 2, "maxed": 3}  # signup already owns 3 starters at LB 0
+        with db_session(tmp_path / "t.db") as conn:
+            rows = conn.execute("SELECT support_card_id, limit_break_count FROM user_support_cards WHERE viewer_id = ? AND support_card_id IN (30001, 30002, 30003)", (vid,)).fetchall()
+        assert {r[0]: r[1] for r in rows} == {30001: 4, 30002: 4, 30003: 4}

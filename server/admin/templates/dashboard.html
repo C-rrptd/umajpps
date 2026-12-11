@@ -62,7 +62,8 @@
     <div class="row"><select id="card-kind" onchange="loadCards()"><option value="chara">Trainee</option><option value="support">Support card</option></select>
       <input class="grow" id="card-q" placeholder="Search name or id…" oninput="debounce(loadCards)" />
       <select class="grow" id="card-sel"></select><button class="b" onclick="giveCard()">Grant</button></div>
-    <div class="mute">Grants trainees or support cards directly.</div>
+    <div class="mute">Grants trainees or support cards directly. A duplicate support card limit-breaks it.</div>
+    <div class="row"><span class="mute">Support cards</span><button class="b" onclick="giveSupportAll(true)">Grant all + MLB</button><button class="b alt" onclick="giveSupportAll(false)">MLB owned only</button></div>
     <div class="row"><span class="mute">Characters</span><input class="grow" id="chara-id" placeholder="chara id (1004) or trainee card id (100401)" /><button class="b" onclick="giveChara(false)">Grant</button><button class="b" onclick="giveChara(true)">Grant all</button></div>
     <div class="mute">Character shop rows unlock by owning the character (49 shop rows, ids 1001-1049).</div>
   </div>
@@ -219,6 +220,10 @@ async function loadCards() { const r = await api('GET',`/admin/api/cards?kind=${
 async function giveChara(all) {
   const vid=$('g-viewer').value, id=Number($('chara-id').value)||0; if(!vid||(!all&&!id)) return toast('Pick a viewer and a character id', true);
   const r = await api('POST',`/admin/api/accounts/${vid}/charas`,{chara_id:id,all}); if (r) toast(`Granted ${r.granted} character(s)`);
+}
+async function giveSupportAll(all) {
+  const vid=$('g-viewer').value; if(!vid) return toast('Pick a viewer', true);
+  const r = await api('POST',`/admin/api/accounts/${vid}/support_cards`,{all,mlb:true}); if (r) toast(`Granted ${r.granted}, maxed ${r.maxed} — go back to title in game`);
 }
 async function giveCard() {
   const vid=$('g-viewer').value, id=Number($('card-sel').value); if(!vid||!id) return toast('Pick a viewer and a card', true);

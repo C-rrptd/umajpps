@@ -9,8 +9,8 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
-from server.db import backup_db, db_session, restore_db
-from server.services import assets, gacha, player, variables
+from server.db import backup_db, db_session, restore_db, utc_now_iso
+from server.services import assets, gacha, items, player, variables
 from server.services import pieces as pieces_svc
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
@@ -31,6 +31,11 @@ class CurrencyUpdateBody(BaseModel):
 class GrantCharaBody(BaseModel):
     chara_id: int = 0  # 0 with all=true
     all: bool = False
+
+
+class GrantSupportBody(BaseModel):
+    all: bool = True  # grant every support card the account lacks
+    mlb: bool = True  # then limit-break every owned support card to MLB
 
 
 class GrantCardBody(BaseModel):
@@ -150,12 +155,27 @@ def build_admin_router() -> APIRouter:
                 n = m.duplicate_pieces(card_id)
                 pieces_svc.add(conn, viewer_id, card_id, n)
                 return {"status": "duplicate", "card_id": card_id, "message": f"Already owned: +{n} pieces"}
-            if owned:  # duplicate support card -> one more copy
-                conn.execute("UPDATE user_support_cards SET stock = stock + 1 WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, card_id))
-                return {"status": "duplicate", "card_id": card_id, "message": "Already owned: +1 copy"}
+            if owned:  # duplicate support card -> one limit break (stock once MLB), same as an exchange
+                r = items.add_support_copies(conn, viewer_id, card_id, 1, utc_now_iso())
+                return {"status": "duplicate", "card_id": card_id,
+                        "message": f"Already owned: limit break {r['before']} -> {r['after']}" if r["after"] != r["before"] else "Already MLB: +1 stock"}
         player.grant_card(db_path, viewer_id=viewer_id, card_id=card_id,
                           rarity=int(target["rarity"]) if is_trainee else body.rarity, actor=body.actor)
         return {"status": "granted", "card_id": card_id, "message": f"Granted card {card_id}"}
+
+    @router.post("/api/accounts/{viewer_id}/support_cards")
+    def grant_support_cards(viewer_id: int, body: GrantSupportBody, request: Request) -> dict[str, int]:
+        ids = request.app.state.master.all_support_card_ids() if body.all else []
+        if body.all and not ids:
+            raise HTTPException(400, "No support_card_data in master.mdb (check UMAPS_MASTER_MDB_PATH)")
+        with db_session(request.app.state.settings.db_path) as conn:
+            if conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None:
+                raise HTTPException(404, f"Account not found: {viewer_id}")
+            lb = items.MAX_LB if body.mlb else 0
+            added = conn.executemany("INSERT OR IGNORE INTO user_support_cards (viewer_id, support_card_id, limit_break_count, stock, possess_time) VALUES (?, ?, ?, 1, ?)",
+                                     [(viewer_id, i, lb, utc_now_iso()) for i in ids]).rowcount
+            maxed = conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND limit_break_count < ?", (items.MAX_LB, viewer_id, items.MAX_LB)).rowcount if body.mlb else 0
+        return {"granted": added, "maxed": maxed}
 
     @router.get("/api/assets/lookup")
     def lookup_asset(q: str, request: Request) -> dict[str, Any]:

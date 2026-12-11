@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from server.db import db_session, utc_now_iso
+from server.services import veterans
 from server.services.variables import get_variable
 
 
@@ -91,6 +92,7 @@ def signup(
             )
             assigned_id = cur.lastrowid
         _grant_starter_roster(conn, assigned_id, now)
+        veterans.seed(conn, assigned_id, None)  # career mode needs two parents; without them the account is softlocked
         return {
             "viewer_id": assigned_id,
             "auth_key": auth_key,

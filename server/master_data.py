@@ -311,6 +311,24 @@ class MasterDataStore:
         finally:
             conn.close()
 
+    def duplicate_pieces(self, card_id: int, rarity: int | None = None) -> int:
+        """Pieces a duplicate trainee card turns into: gacha_piece.piece_num for its rarity (1 / 3 / 20 in master.mdb).
+        The piece id is the card id (piece_data ids equal card_data ids). Rarity defaults to card_data.default_rarity."""
+        fallback = {1: 1, 2: 3, 3: 20}
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return fallback.get(rarity or 3, 1)
+        try:
+            if rarity is None:
+                r = conn.execute("SELECT default_rarity FROM card_data WHERE id = ?", (card_id,)).fetchone()
+                rarity = int(r[0]) if r else 3
+            row = conn.execute("SELECT piece_num FROM gacha_piece WHERE rarity = ?", (rarity,)).fetchone()
+            return int(row[0]) if row else fallback.get(rarity, 1)
+        except sqlite3.Error:
+            return fallback.get(rarity or 3, 1)
+        finally:
+            conn.close()
+
     def valid_card_rarity(self, card_id: int, rarity: int) -> int:
         """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
         conn = self._connect_ro(self.master_mdb_path)
@@ -585,6 +603,21 @@ class MasterDataStore:
 
     def list_charas(self) -> list[dict[str, Any]]:
         return [{"id": i, "name": n} for i, n in sorted(self._names(6).items())]
+
+    def resolve_chara_id(self, any_id: int) -> int | None:
+        """A character id, or a trainee card id (-> that card's character). None when it is neither."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return any_id
+        try:
+            if conn.execute("SELECT 1 FROM chara_data WHERE id = ?", (any_id,)).fetchone():
+                return any_id
+            r = conn.execute("SELECT chara_id FROM card_data WHERE id = ?", (any_id,)).fetchone()
+            return int(r[0]) if r else None
+        except sqlite3.Error:
+            return None
+        finally:
+            conn.close()
 
     def resolve_gacha_target(self, target_id: int) -> dict[str, Any] | None:
         """Accept a trainee card id, support card id, or a chara id (-> that chara's first trainee card)."""

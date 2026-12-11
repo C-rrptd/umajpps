@@ -63,7 +63,7 @@
       <input class="grow" id="card-q" placeholder="Search name or id…" oninput="debounce(loadCards)" />
       <select class="grow" id="card-sel"></select><button class="b" onclick="giveCard()">Grant</button></div>
     <div class="mute">Grants trainees or support cards directly.</div>
-    <div class="row"><span class="mute">Characters</span><input class="grow" id="chara-id" placeholder="chara id, e.g. 1004" /><button class="b" onclick="giveChara(false)">Grant</button><button class="b" onclick="giveChara(true)">Grant all</button></div>
+    <div class="row"><span class="mute">Characters</span><input class="grow" id="chara-id" placeholder="chara id (1004) or trainee card id (100401)" /><button class="b" onclick="giveChara(false)">Grant</button><button class="b" onclick="giveChara(true)">Grant all</button></div>
     <div class="mute">Character shop rows unlock by owning the character (49 shop rows, ids 1001-1049).</div>
   </div>
 </section>
@@ -222,7 +222,7 @@ async function giveChara(all) {
 }
 async function giveCard() {
   const vid=$('g-viewer').value, id=Number($('card-sel').value); if(!vid||!id) return toast('Pick a viewer and a card', true);
-  if (await api('POST',`/admin/api/accounts/${vid}/cards`,{card_id:id})) toast('Granted');
+  const r = await api('POST',`/admin/api/accounts/${vid}/cards`,{card_id:id}); if (r) toast(r.message || 'Granted');
 }
 
 /* ---------- gacha ---------- */

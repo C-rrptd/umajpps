@@ -1,0 +1,80 @@
+diff --git a/server/schema.py b/server/schema.py
+index 0206d38..a42fea8 100644
+--- a/server/schema.py
++++ b/server/schema.py
+@@ -19,7 +19,7 @@ def _load(path: Path) -> dict[str, list[list[str]]]:
+     return _cache[key]
+ 
+ 
+-def _default(t: str, schema: dict, depth: int, name: str = "") -> Any:
++def _default(t: str, schema: dict, depth: int, name: str = "", path: frozenset = frozenset()) -> Any:
+     if t in _INTS:
+         return 0
+     if t in _FLOATS:
+@@ -34,11 +34,14 @@ def _default(t: str, schema: dict, depth: int, name: str = "") -> Any:
+     if t.endswith("[]") or "List<" in t:
+         return []
+     fields = schema.get(t)
+-    if fields is None or depth <= 0:
++    # a type nested inside itself (RewardSummaryInfo.add_card_bonus_info) stays null like on the real server;
++    # expanding it made the client open an empty bonus-card popup and die after every ticket exchange / gacha pull
++    if fields is None or depth <= 0 or t in path:
+         return None
+     if len(fields) == 1 and fields[0][0] == "value__":  # enum
+         return 0
+-    return {n: _default(ft, schema, depth - 1, n) for n, ft in fields}
++    path = path | {t}
++    return {n: _default(ft, schema, depth - 1, n, path) for n, ft in fields}
+ 
+ 
+ def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | None:
+diff --git a/server/services/items.py b/server/services/items.py
+index 006fe8d..69d35c1 100644
+--- a/server/services/items.py
++++ b/server/services/items.py
+@@ -60,7 +60,8 @@ def _exchange_entries(req: dict[str, Any]) -> list[tuple[int, int]]:
+     out = []
+     for r in lists[0] if lists else [req]:
+         ex = next((int(v) for k, v in r.items() if isinstance(v, int) and "exchange" in k and k.endswith("id")), 0)
+-        n = next((int(v) for k, v in r.items() if isinstance(v, int) and ("num" in k or "count" in k)), 1)
++        # the client sends {"exchange_id", "count", "current_num"}; current_num is the owned stock, never the amount
++        n = r["count"] if isinstance(r.get("count"), int) else next((int(v) for k, v in r.items() if isinstance(v, int) and ("num" in k or "count" in k) and k != "current_num"), 1)
+         if ex:
+             out.append((ex, max(1, n)))
+     return out
+diff --git a/tests/test_reward_defaults.py b/tests/test_reward_defaults.py
+new file mode 100644
+index 0000000..102177f
+--- /dev/null
++++ b/tests/test_reward_defaults.py
+@@ -0,0 +1,30 @@
++"""Schema defaults must not expand self-referencing types, and exchange must read the client's real request keys."""
++
++from __future__ import annotations
++
++import json
++from pathlib import Path
++
++from server import schema
++from server.services.items import _exchange_entries
++
++REAL = Path(__file__).resolve().parent.parent / "data" / "response_schema.json"
++
++
++def test_self_referencing_type_is_null() -> None:
++    sch = {"A": [["x", "System.Int32"], ["child", "A"], ["other", "B"]], "B": [["back", "A"], ["y", "System.Int32"]]}
++    d = schema._default("A", sch, 6)
++    assert d["child"] is None and d["other"] == {"back": None, "y": 0}
++
++
++def test_real_reward_summary_has_no_nested_bonus_info() -> None:
++    if not REAL.is_file():
++        return
++    d = schema.default_of("Gallop.RewardSummaryInfo", REAL)
++    assert d["add_card_bonus_info"] is None
++    assert d["add_card_list"] == [] and d["add_piece_list"] == []
++
++
++def test_exchange_reads_count_not_current_num() -> None:
++    assert _exchange_entries({"current_num": 999999999, "exchange_id": 3302, "count": 25}) == [(3302, 25)]
++    assert _exchange_entries({"exchange_id": 5523199, "count": 1, "current_num": 999}) == [(5523199, 1)]

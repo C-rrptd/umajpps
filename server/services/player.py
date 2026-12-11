@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from server.services import pieces as pieces_svc
 from server.db import db_session, utc_now_iso
 from server.services import veterans
 
@@ -164,7 +165,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
             "support_card_deck_array": [],
             "last_select_support_card_deck_id": 1,
             "item_list": items,
-            "piece_list": [],
+            "piece_list": pieces_svc.listing(conn, viewer_id),
             "cloth_list": [{"cloth_id": i} for i in sorted(set(dress_ids) | {acc["leader_chara_dress_id"]})],
             "card_dress_array": [],
             "music_list": [{"music_id": i, "acquisition_time": acc["created_at"]} for i in (master.music_ids() if master is not None else [])],

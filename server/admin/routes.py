@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from server.db import backup_db, db_session, restore_db
 from server.services import assets, gacha, player, variables
+from server.services import pieces as pieces_svc
 
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "dashboard.html"
 
@@ -121,9 +122,10 @@ def build_admin_router() -> APIRouter:
     @router.post("/api/accounts/{viewer_id}/charas")
     def add_chara(viewer_id: int, body: GrantCharaBody, request: Request) -> dict[str, int]:
         m = request.app.state.master
-        ids = m.all_chara_ids() if body.all else [body.chara_id]
-        if not ids or (not body.all and not m.has_id("chara_data", body.chara_id)):
-            raise HTTPException(400, f"Unknown character id {body.chara_id}: not in master chara_data")
+        # a trainee card id (100101) from the card dropdown is accepted too: it grants that card's character (1001)
+        ids = m.all_chara_ids() if body.all else [m.resolve_chara_id(body.chara_id)]
+        if not ids or ids[0] is None:
+            raise HTTPException(400, f"Unknown character id {body.chara_id}: neither a chara_data id nor a trainee card id")
         with db_session(request.app.state.settings.db_path) as conn:
             if conn.execute("SELECT 1 FROM accounts WHERE viewer_id = ?", (viewer_id,)).fetchone() is None:
                 raise HTTPException(404, f"Account not found: {viewer_id}")
@@ -131,18 +133,29 @@ def build_admin_router() -> APIRouter:
         return {"granted": len(ids)}
 
     @router.post("/api/accounts/{viewer_id}/cards")
-    def add_card(viewer_id: int, body: GrantCardBody, request: Request) -> dict[str, str]:
+    def add_card(viewer_id: int, body: GrantCardBody, request: Request) -> dict[str, Any]:
         m = request.app.state.master
-        if not (m.has_id("card_data", body.card_id) or m.has_id("support_card_data", body.card_id)):
-            raise HTTPException(400, f"Unknown card id {body.card_id}: not in master card_data or support_card_data")
-        player.grant_card(
-            request.app.state.settings.db_path,
-            viewer_id=viewer_id,
-            card_id=body.card_id,
-            rarity=body.rarity,
-            actor=body.actor,
-        )
-        return {"status": "granted"}
+        # a character id (1001) is accepted too: it grants that character's first trainee card
+        target = m.resolve_gacha_target(body.card_id)
+        if target is None:
+            raise HTTPException(400, f"Unknown id {body.card_id}: not a trainee card, support card or character")
+        card_id, is_trainee = int(target["card_id"]), target["card_type"] == 1
+        db_path = request.app.state.settings.db_path
+        with db_session(db_path) as conn:
+            if is_trainee:
+                owned = conn.execute("SELECT 1 FROM user_cards WHERE viewer_id = ? AND card_id = ?", (viewer_id, card_id)).fetchone()
+            else:
+                owned = conn.execute("SELECT 1 FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, card_id)).fetchone()
+            if owned and is_trainee:  # duplicate trainee -> pieces, same as a gacha pull
+                n = m.duplicate_pieces(card_id)
+                pieces_svc.add(conn, viewer_id, card_id, n)
+                return {"status": "duplicate", "card_id": card_id, "message": f"Already owned: +{n} pieces"}
+            if owned:  # duplicate support card -> one more copy
+                conn.execute("UPDATE user_support_cards SET stock = stock + 1 WHERE viewer_id = ? AND support_card_id = ?", (viewer_id, card_id))
+                return {"status": "duplicate", "card_id": card_id, "message": "Already owned: +1 copy"}
+        player.grant_card(db_path, viewer_id=viewer_id, card_id=card_id,
+                          rarity=int(target["rarity"]) if is_trainee else body.rarity, actor=body.actor)
+        return {"status": "granted", "card_id": card_id, "message": f"Granted card {card_id}"}
 
     @router.get("/api/assets/lookup")
     def lookup_asset(q: str, request: Request) -> dict[str, Any]:

@@ -60,11 +60,14 @@ def _exchange_entries(req: dict[str, Any]) -> list[tuple[int, int]]:
     out = []
     for r in lists[0] if lists else [req]:
         ex = next((int(v) for k, v in r.items() if isinstance(v, int) and "exchange" in k and k.endswith("id")), 0)
-        n = next((int(v) for k, v in r.items() if isinstance(v, int) and ("num" in k or "count" in k)), 1)
+        # the client sends {"exchange_id", "count", "current_num"}; current_num is the owned stock, never the amount
+        n = r["count"] if isinstance(r.get("count"), int) else next((int(v) for k, v in r.items() if isinstance(v, int) and ("num" in k or "count" in k) and k != "current_num"), 1)
         if ex:
             out.append((ex, max(1, n)))
     return out
 
+
+from server.services import pieces as pieces_svc  # noqa: E402
 
 TRAINEE_CARD, SUPPORT_CARD = 50, 51  # item_exchange.change_item_category; every other category except 102 (pieces) is an item_data id
 
@@ -98,9 +101,15 @@ def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], ba
                                                          "favorite_flag": 0, "stock": num, "possess_time": now})
             elif cat == TRAINEE_CARD and master.has_id("card_data", cid):
                 rarity = master.valid_card_rarity(cid, 3)
+                copies = max(1, num)
                 if conn.execute("INSERT OR IGNORE INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at) VALUES (?, ?, ?, 1, ?)",
                                 (viewer_id, cid, rarity, now)).rowcount:
                     got["add_card_list"].append({"card_id": cid, "rarity": rarity, "talent_level": 1, "skill_data_array": [], "create_time": now})
+                    copies -= 1  # the first copy is the card itself
+                if copies > 0:  # every further copy of an owned trainee becomes pieces
+                    pn = master.duplicate_pieces(cid) * copies
+                    pieces_svc.add(conn, viewer_id, cid, pn)
+                    got.setdefault("add_piece_list", []).append({"piece_id": cid, "piece_num": pn})
             elif cat not in (TRAINEE_CARD, SUPPORT_CARD, 102) and master.has_id("item_data", cid):
                 conn.execute("INSERT INTO user_items (viewer_id, item_id, number) VALUES (?, ?, ?) "
                              "ON CONFLICT(viewer_id, item_id) DO UPDATE SET number = MIN(2000000000, number + excluded.number)", (viewer_id, cid, num))

@@ -179,6 +179,10 @@ CREATE TABLE IF NOT EXISTS endpoint_overrides (
 CREATE TABLE IF NOT EXISTS unhandled_endpoints (
     endpoint TEXT PRIMARY KEY, hits INTEGER NOT NULL DEFAULT 0, last_seen TEXT NOT NULL, last_keys TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS user_pieces (
+    viewer_id INTEGER NOT NULL, piece_id INTEGER NOT NULL, number INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (viewer_id, piece_id)
+);
 """
 
 

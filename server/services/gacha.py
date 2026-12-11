@@ -9,6 +9,7 @@ from typing import Any
 
 from server.db import db_session, utc_now_iso
 from server.master_data import MasterDataStore
+from server.services import pieces as pieces_svc
 from server.services.variables import get_variable
 
 
@@ -118,6 +119,7 @@ def exec_gacha(
             card_id = int(picked["card_id"])
             card_type = int(picked.get("card_type", 1))
             new_flag = 0
+            pieces = 0
 
             if card_type == 1:
                 exists = conn.execute(
@@ -133,6 +135,9 @@ def exec_gacha(
                         """,
                         (viewer_id, card_id, target_rarity, now),
                     )
+                else:  # duplicate trainee: becomes pieces of that card (piece id == card id)
+                    pieces = master.duplicate_pieces(card_id, target_rarity)
+                    pieces_svc.add(conn, viewer_id, card_id, pieces)
             else:
                 exists = conn.execute(
                     "SELECT stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?",
@@ -158,11 +163,11 @@ def exec_gacha(
                 {
                     "card_type": card_type,
                     "card_id": card_id,
-                    "piece_id": 0,
+                    "piece_id": card_id if pieces else 0,
                     "common_item_category": 0,
                     "common_item_id": 0,
-                    "convert_piece_num": 0 if new_flag else 5,
-                    "convert_common_item_num": 0 if new_flag else 1,
+                    "convert_piece_num": pieces if card_type == 1 else (0 if new_flag else 5),
+                    "convert_common_item_num": 0 if (new_flag or card_type == 1) else 1,
                     "additional_piece_num": 0,
                     "new_flag": new_flag,
                     "win_prize": target_rarity,

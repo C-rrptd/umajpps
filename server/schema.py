@@ -19,7 +19,7 @@ def _load(path: Path) -> dict[str, list[list[str]]]:
     return _cache[key]
 
 
-def _default(t: str, schema: dict, depth: int, name: str = "") -> Any:
+def _default(t: str, schema: dict, depth: int, name: str = "", path: frozenset = frozenset()) -> Any:
     if t in _INTS:
         return 0
     if t in _FLOATS:
@@ -34,11 +34,14 @@ def _default(t: str, schema: dict, depth: int, name: str = "") -> Any:
     if t.endswith("[]") or "List<" in t:
         return []
     fields = schema.get(t)
-    if fields is None or depth <= 0:
+    # a type nested inside itself (RewardSummaryInfo.add_card_bonus_info) stays null like on the real server;
+    # expanding it made the client open an empty bonus-card popup and die after every ticket exchange / gacha pull
+    if fields is None or depth <= 0 or t in path:
         return None
     if len(fields) == 1 and fields[0][0] == "value__":  # enum
         return 0
-    return {n: _default(ft, schema, depth - 1, n) for n, ft in fields}
+    path = path | {t}
+    return {n: _default(ft, schema, depth - 1, n, path) for n, ft in fields}
 
 
 def response_for(endpoint: str, path: Path, depth: int = 4) -> dict[str, Any] | None:

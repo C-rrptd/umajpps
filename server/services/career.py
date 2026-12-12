@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from server.db import db_session, utc_now_iso
-from server.services import training
+from server.services import training, veterans
 
 
 def _common(req: dict[str, Any]) -> dict[str, Any]:
@@ -49,7 +49,29 @@ def _start(db_path: Path, master: Any, vid: int, req: dict[str, Any]) -> dict[st
         tp = conn.execute("SELECT tp FROM accounts WHERE viewer_id = ?", (vid,)).fetchone()
     if tp:
         res["single_mode_start_common"]["tp_info"] = {"current_tp": tp["tp"], "max_tp": 100, "max_recovery_time": 0}
+    _add_parents(db_path, master, vid, pick, res["single_mode_start_common"])
     return res
+
+
+def _add_parents(db_path: Path, master: Any, vid: int, pick: dict[str, Any], common: dict[str, Any]) -> None:
+    """Inheritance parents must reach the client inside add_trained_chara_array: the career screen resolves
+    succession_trained_chara_id_1/2 there, and a parent it cannot find (empty array) leaves the start frozen. Own horses and
+    borrowed ones (rental_succession_trained_chara) both go in; an id that exists nowhere is zeroed instead of left dangling."""
+    rental = (pick.get("rental_succession_trained_chara") or {}).get("trained_chara_id")
+    ids = {int(i) for i in (pick.get("succession_trained_chara_id_1"), pick.get("succession_trained_chara_id_2"), rental) if i}
+    found: dict[int, dict[str, Any]] = {}
+    with db_session(db_path) as conn:
+        owners = {r["trained_chara_id"]: r["viewer_id"] for r in conn.execute(
+            f"SELECT trained_chara_id, viewer_id FROM trained_charas WHERE trained_chara_id IN ({','.join('?' * len(ids))})", tuple(ids))} if ids else {}
+    for owner in set(owners.values()):
+        for t in veterans.trained_chara_list(db_path, owner, master):
+            if t["trained_chara_id"] in ids and t["trained_chara_id"] not in found:
+                found[t["trained_chara_id"]] = {**t, "viewer_id": owner, **({} if owner == vid else {"owner_viewer_id": owner, "owner_trained_chara_id": t["trained_chara_id"]})}
+    common["add_trained_chara_array"] = list(found.values())
+    ci = common["chara_info"]
+    for k in ("succession_trained_chara_id_1", "succession_trained_chara_id_2"):
+        if ci[k] not in found:
+            ci[k] = 0
 
 
 def _gain_skills(db_path: Path, row: Any, req: dict[str, Any]) -> None:

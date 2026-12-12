@@ -1,0 +1,6 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
+
+server\services\career.py     start: inheritance parents (own, borrowed, rental) now sent in add_trained_chara_array; unknown parent id zeroed.
+                              Cause of "career stalls after starting inspiration": career_trace showed single_mode_festa/start and nothing after,
+                              the reply named parents 1 and 2 but the array that carries them was empty.
+tests\test_start_parents.py   NEW

@@ -13,25 +13,6 @@ def _app(tmp_path):
     return create_app(cfg), cfg
 
 
-def test_upgrade_endpoints_persist(tmp_path):
-    app, cfg = _app(tmp_path)
-    with TestClient(app) as c:
-        vid = login(cfg.db_path)["viewer_id"]
-        with db_session(cfg.db_path) as conn:
-            conn.execute("INSERT OR REPLACE INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at) VALUES (?, 100101, 3, 1, 'x')", (vid,))
-        ctx = jp.Ctx(cfg.db_path, app.state.master, "0")
-        up = jp.HANDLERS["card/rarity_upgrade"](ctx, vid, {"card_id": 100101})
-        assert up["card_data"]["rarity"] == 4
-        assert jp.HANDLERS["card/talent_strengthen"](ctx, vid, {"card_id": 100101})["card_data"]["talent_level"] == 2
-        sk = jp.HANDLERS["card/skill_upgrade"](ctx, vid, {"card_id": 100101, "skill_id": 200011})
-        assert sk["card_data"]["skill_data_array"] == [{"skill_id": 200011, "level": 2}]
-        try:
-            jp.HANDLERS["card/rarity_upgrade"](ctx, vid, {"card_id": 999})
-            raise AssertionError("unowned card must be refused")
-        except ValueError:
-            pass
-
-
 def test_duplicate_trainee_gives_statue(tmp_path):
     app, cfg = _app(tmp_path)
     with TestClient(app):

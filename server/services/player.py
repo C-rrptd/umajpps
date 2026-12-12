@@ -71,7 +71,7 @@ def get_player_snapshot(db_path: Path, viewer_id: int, res_version: str, master:
                 "card_id": r["card_id"],
                 "rarity": master.valid_card_rarity(r["card_id"], r["rarity"]) if master is not None else r["rarity"],
                 "talent_level": r["talent_level"],
-                "skill_data_array": upgrades.card_skills(db_path, viewer_id, r["card_id"]),
+                "skill_data_array": upgrades.card_skills(conn, viewer_id, r["card_id"]),
                 "create_time": r["created_at"],
             }
             for r in conn.execute(

@@ -9,6 +9,7 @@ The client never sends single_mode_chara_id after start: the run is the account'
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -111,14 +112,18 @@ def _festa_evaluation(master: Any, info: dict[str, Any] | None, members: Any) ->
     return rows
 
 
-def festa_data_set(master: Any, info: dict[str, Any] | None = None) -> dict[str, Any]:
+FESTA_PARTS = {"command": ("command_info_array", "command_gain_act_gauge_array"), "evaluation": ("evaluation_info_array",),
+               "act": ("festa_info", "act_info_array")}
+
+
+def festa_data_set(master: Any, info: dict[str, Any] | None = None, parts: set[str] | None = None) -> dict[str, Any]:
     """festa_data_set (Great Food Festival, scenario 15) from master single_mode_15_act_info / act_member. The capture has no festa
     call, so the schema default was all zero: no act types, no commands, and the client never left the start screen.
     ponytail: need_act_gauge 100, max_act_level 5 and gauge gains 0 are placeholders (no master column found); real values need a capture."""
     acts = [r["act_type"] for r in master.rows("SELECT act_type FROM single_mode_15_act_info ORDER BY act_type")] or [1, 2, 3, 4, 5]
     members = master.rows("SELECT act_type, chara_id FROM single_mode_15_act_member ORDER BY act_type, priority DESC")
     gains = [{"act_type": a, "gain_act_gauge": 0} for a in acts]
-    return {
+    full = {
         "festa_info": {"summer_camp_remain_turn_num": 0, "max_act_level": 5, "act_training_step": 0},
         "command_info_array": [{"command_type": 1, "command_id": c, "params_inc_dec_info_array": [], "predict_gain_act_gauge_array": gains,
                                 "is_upper_training_event_occurred": False} for c in TRAIN_CMDS],
@@ -131,6 +136,10 @@ def festa_data_set(master: Any, info: dict[str, Any] | None = None) -> dict[str,
         "not_up_parameter_info": {"is_overflow_act_gauge_event_gain": False, "is_overflow_act_level_event_gain": False, "not_level_up_act_type_array": []},
         "auto_setting_info": {"auto_call_preset_id": 0, "preset_array": []},
     }
+    if parts is None:
+        return full
+    keep = {k for p in parts for k in FESTA_PARTS.get(p, ())}
+    return {k: v for k, v in full.items() if k in keep}
 
 
 def _chara_info_of(res: dict[str, Any]) -> dict[str, Any]:
@@ -163,7 +172,11 @@ def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, A
         return None
     res = _handle(endpoint, db_path, master, vid, req)
     if res is not None and family == "single_mode_festa" and call in FESTA_CALLS:
-        res["festa_data_set"] = festa_data_set(master, _chara_info_of(res) or None)
+        # Only the 02:24 start (all festa_data_set fields at schema defaults) ever reached the turn screen; every start with the built-in
+        # festa_data_set stalled. So default to none of it and bisect: set FESTA_PARTS=command, then command,evaluation, then command,evaluation,act.
+        parts = {p for p in os.environ.get("FESTA_PARTS", "").replace(" ", "").split(",") if p}
+        if parts:
+            res["festa_data_set"] = festa_data_set(master, _chara_info_of(res) or None, parts)
     if res and family == "single_mode" and call != "finish" and (info := _chara_info_of(res)):
         res["ura_data_set"] = ura_data_set(info, master)
     return res

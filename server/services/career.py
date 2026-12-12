@@ -91,7 +91,27 @@ FESTA_CALLS = {"start", "load", "exec_command", "check_event", "check_point", "r
 TRAIN_CMDS = (101, 105, 102, 103, 106)
 
 
-def festa_data_set(master: Any) -> dict[str, Any]:
+def _festa_evaluation(master: Any, info: dict[str, Any] | None, members: Any) -> list[dict[str, Any]]:
+    """One row per support slot (target_id = slot position), like ura_data_set. The old rows put every act member at target_id 0:
+    hundreds of rows, all target_id 0; the start reply grew 8.7 KB -> 19.5 KB and the client sent nothing after it (suspected: duplicate keys).
+    shortcut: without chara_info (tests) the old per-member rows are kept; act_type 0 when a card's chara has no act_member row."""
+    if info is None:
+        return [{"target_id": 0, "chara_id": m["chara_id"], "act_type": m["act_type"]} for m in members]
+    act_of: dict[int, int] = {}
+    for m in members:
+        act_of.setdefault(int(m["chara_id"]), int(m["act_type"]))
+    rows = []
+    for s in info.get("support_card_array", []):
+        try:
+            r = master.row("SELECT chara_id FROM support_card_data WHERE id = ?", (int(s["support_card_id"]),))
+        except Exception:  # no master loaded (tests): the row still exists, its chara is unknown
+            r = None
+        cid = int((r or {}).get("chara_id") or 0)
+        rows.append({"target_id": s["position"], "chara_id": cid, "act_type": act_of.get(cid, 0)})
+    return rows
+
+
+def festa_data_set(master: Any, info: dict[str, Any] | None = None) -> dict[str, Any]:
     """festa_data_set (Great Food Festival, scenario 15) from master single_mode_15_act_info / act_member. The capture has no festa
     call, so the schema default was all zero: no act types, no commands, and the client never left the start screen.
     ponytail: need_act_gauge 100, max_act_level 5 and gauge gains 0 are placeholders (no master column found); real values need a capture."""
@@ -102,7 +122,7 @@ def festa_data_set(master: Any) -> dict[str, Any]:
         "festa_info": {"summer_camp_remain_turn_num": 0, "max_act_level": 5, "act_training_step": 0},
         "command_info_array": [{"command_type": 1, "command_id": c, "params_inc_dec_info_array": [], "predict_gain_act_gauge_array": gains,
                                 "is_upper_training_event_occurred": False} for c in TRAIN_CMDS],
-        "evaluation_info_array": [{"target_id": 0, "chara_id": m["chara_id"], "act_type": m["act_type"]} for m in members],
+        "evaluation_info_array": _festa_evaluation(master, info, members),
         "advice_info_array": [],
         "act_info_array": [{"act_type": a, "act_gauge": 0, "level": 1, "need_act_gauge": 100, "act_training_state": 0, "advice_id": 0,
                             "friend_outing_gain_act_level": 0} for a in acts],
@@ -143,7 +163,7 @@ def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, A
         return None
     res = _handle(endpoint, db_path, master, vid, req)
     if res is not None and family == "single_mode_festa" and call in FESTA_CALLS:
-        res["festa_data_set"] = festa_data_set(master)
+        res["festa_data_set"] = festa_data_set(master, _chara_info_of(res) or None)
     if res and family == "single_mode" and call != "finish" and (info := _chara_info_of(res)):
         res["ura_data_set"] = ura_data_set(info, master)
     return res

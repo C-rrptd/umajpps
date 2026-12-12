@@ -341,20 +341,6 @@ class MasterDataStore:
         finally:
             conn.close()
 
-    def gacha_piece_item(self, rarity: int) -> tuple[int, int, int]:
-        """(item_category, item_id, number) a duplicate trainee also pays out (master gacha_piece: 97/115 = goddess statue)."""
-        fallback = (97, 115, {1: 1, 2: 3, 3: 20}.get(rarity, 1))
-        conn = self._connect_ro(self.master_mdb_path)
-        if conn is None:
-            return fallback
-        try:
-            row = conn.execute("SELECT item_category, item_id, piece_num FROM gacha_piece WHERE rarity = ?", (rarity,)).fetchone()
-            return (int(row[0]), int(row[1]), int(row[2])) if row and row[1] else fallback
-        except sqlite3.Error:
-            return fallback
-        finally:
-            conn.close()
-
     def valid_card_rarity(self, card_id: int, rarity: int) -> int:
         """Client's CalcCardStatus looks up card_rarity_data(card_id, rarity); a missing row -> NullReferenceException."""
         conn = self._connect_ro(self.master_mdb_path)
@@ -554,6 +540,55 @@ class MasterDataStore:
             if len(out) >= limit:
                 break
         return out
+
+    def rows(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+        """Any read-only master query; [] when master.mdb or the table is missing."""
+        conn = self._connect_ro(self.master_mdb_path)
+        if conn is None:
+            return []
+        try:
+            return [dict(r) for r in conn.execute(sql, args)]
+        except sqlite3.Error:
+            return []
+        finally:
+            conn.close()
+
+    def row(self, sql: str, args: tuple = ()) -> dict[str, Any] | None:
+        r = self.rows(sql, args)
+        return r[0] if r else None
+
+    def gacha_piece(self, rarity: int) -> dict[str, Any]:
+        """What a duplicate trainee of `rarity` converts into. master gacha_piece: piece_type 2 = common item (category 97,
+        item 115 = 女神像 goddess statue) x piece_num (1 / 3 / 20); piece_type 1 would be pieces of the card itself."""
+        return self.row("SELECT * FROM gacha_piece WHERE rarity = ?", (rarity,)) or {
+            "piece_type": 2, "piece_num": {1: 1, 2: 3, 3: 20}.get(rarity, 1), "item_category": 97, "item_id": 115}
+
+    def gacha_additional_pieces(self, gacha_id: int, card_type: int, card_id: int, rarity: int) -> int:
+        """Bonus pieces every pull of this card earns on this banner (gacha_data.additional_piece_*_1..6; id/rarity 0 = any)."""
+        g = self.row("SELECT * FROM gacha_data WHERE id = ?", (gacha_id,))
+        if not g:
+            return 0
+        n = 0
+        for i in range(1, 7):
+            if (g.get(f"additional_piece_num_{i}") and g.get(f"additional_piece_target_card_type_{i}") == card_type
+                    and g.get(f"additional_piece_target_card_id_{i}") in (0, card_id)
+                    and g.get(f"additional_piece_target_rarity_{i}") in (0, rarity)):
+                n += int(g[f"additional_piece_num_{i}"])
+        return n
+
+    def card_default_rarity(self, card_id: int) -> int | None:
+        r = self.row("SELECT default_rarity FROM card_data WHERE id = ?", (card_id,))
+        return int(r["default_rarity"]) if r else None
+
+    def support_max_exp(self, support_card_id: int, limit_break_count: int = 4) -> int | None:
+        """total_exp of the highest level this card reaches at `limit_break_count` (support_card_limit.limit_N)."""
+        r = self.row("SELECT l.limit_0, l.limit_1, l.limit_2, l.limit_3, l.limit_4, s.rarity FROM support_card_data s "
+                     "JOIN support_card_limit l ON l.rarity = s.rarity WHERE s.id = ?", (support_card_id,))
+        if not r:
+            return None
+        lv = r[f"limit_{max(0, min(4, limit_break_count))}"]
+        e = self.row("SELECT total_exp FROM support_card_level WHERE rarity = ? AND level = ?", (r["rarity"], lv))
+        return int(e["total_exp"]) if e else None
 
     def _ids(self, sql: str) -> list[int]:
         conn = self._connect_ro(self.master_mdb_path)

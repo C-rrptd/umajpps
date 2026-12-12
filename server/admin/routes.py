@@ -157,8 +157,10 @@ def build_admin_router() -> APIRouter:
                 if row is None:
                     conn.execute("INSERT INTO user_support_cards (viewer_id, support_card_id, limit_break_count, stock, possess_time) VALUES (?, ?, ?, 1, ?)",
                                  (viewer_id, card_id, items.MAX_LB, utc_now_iso()))
-                    return {"status": "granted", "card_id": card_id, "message": f"Granted support card {card_id} at MLB"}
+                    items.maxout_support(conn, m, viewer_id)
+                    return {"status": "granted", "card_id": card_id, "message": f"Granted support card {card_id} at MLB, max level"}
                 conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND support_card_id = ?", (items.MAX_LB, viewer_id, card_id))
+                items.maxout_support(conn, m, viewer_id)
             return {"status": "duplicate", "card_id": card_id,
                     "message": "Already MLB" if row["limit_break_count"] >= items.MAX_LB else f"Already owned: limit break {row['limit_break_count']} -> {items.MAX_LB} (MLB)"}
         with db_session(db_path) as conn:
@@ -190,6 +192,8 @@ def build_admin_router() -> APIRouter:
             added = conn.executemany("INSERT OR IGNORE INTO user_support_cards (viewer_id, support_card_id, limit_break_count, stock, possess_time) VALUES (?, ?, ?, 1, ?)",
                                      [(viewer_id, i, lb, utc_now_iso()) for i in ids]).rowcount
             maxed = conn.execute("UPDATE user_support_cards SET limit_break_count = ? WHERE viewer_id = ? AND limit_break_count < ?", (items.MAX_LB, viewer_id, items.MAX_LB)).rowcount if body.mlb else 0
+            if body.mlb:
+                items.maxout_support(conn, request.app.state.master, viewer_id)
         return {"granted": added, "maxed": maxed}
 
     @router.get("/api/banners/diagnose")

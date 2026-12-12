@@ -1,0 +1,15 @@
+Extract into the repo root (folder with server\ and client\), overwrite when asked. Stop the server first. Restart the game via connect_game.ps1 (frida script changed).
+
+server\services\career.py      NEW  every career call of every scenario (single_mode/*, single_mode_festa/*, ramen, onsen, ...) -> real chara_info/home_info.
+                                    Cause of "game doesn't start": single_mode_festa/start fell to the stub and returned an all-zero chara.
+server\services\upgrades.py    NEW  card/talent_strengthen, rarity_upgrade, unlock, skill_upgrade, support_card/sell, change_lock (costs from master.mdb)
+server\services\gacha.py       duplicate trainee -> 女神像 goddess statue (item 115 x1/3/20 per master gacha_piece) + banner bonus pieces; reward_summary_info filled so counts update at once
+server\services\items.py       maxout_support(): MLB cards get the exp of max level (was limit_break_count 4 with exp 0 = level 1)
+server\services\pieces.py      add_item, trainee_duplicate
+server\services\training.py    skills + owned card rarity/talent + support exp in careers
+server\master_data.py          rows/row/gacha_piece/gacha_additional_pieces/support_max_exp
+server\admin\routes.py         MLB givers set max exp
+server\main.py                 routes career + upgrades; MLB healing of existing cards at startup
+client\frida_connect.js        Application.runInBackground forced true (background freeze)
+tests\test_upgrades_career.py  NEW; tests\test_decks_career.py  load reply is nested (single_mode_load_common), as the client expects
+Optional cleanup (a zip cannot delete): git rm fix3.patch movies.patch

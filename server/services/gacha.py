@@ -113,7 +113,9 @@ def exec_gacha(
         )
 
         results: list[dict[str, Any]] = []
-        statue: dict[int, int] = {}  # item_id -> amount a duplicate trainee paid out this call
+        added_cards: list[dict[str, Any]] = []
+        got_items: dict[int, int] = {}
+        got_pieces: dict[int, int] = {}
         for idx in range(draw_num):
             roll = rng.random()
             # Guarantee at least SR on 10th pull of a 10-pull
@@ -135,10 +137,11 @@ def exec_gacha(
             card_id = int(picked["card_id"])
             card_type = int(picked.get("card_type", 1))
             new_flag = 0
-            pieces = 0
-            item_cat = item_id = item_num = 0
+            conv = {"piece_id": 0, "convert_piece_num": 0, "common_item_category": 0, "common_item_id": 0, "convert_common_item_num": 0}
+            extra = 0
 
             if card_type == 1:
+                rarity = master.card_default_rarity(card_id) or target_rarity  # stars of the card itself, not the roll
                 exists = conn.execute(
                     "SELECT 1 FROM user_cards WHERE viewer_id = ? AND card_id = ?",
                     (viewer_id, card_id),
@@ -150,16 +153,20 @@ def exec_gacha(
                         INSERT INTO user_cards (viewer_id, card_id, rarity, talent_level, created_at)
                         VALUES (?, ?, ?, 1, ?)
                         """,
-                        (viewer_id, card_id, target_rarity, now),
+                        (viewer_id, card_id, master.valid_card_rarity(card_id, rarity), now),
                     )
-                else:  # duplicate trainee: becomes pieces of that card (piece id == card id)
-                    pieces = master.duplicate_pieces(card_id, target_rarity)
-                    pieces_svc.add(conn, viewer_id, card_id, pieces)
-                    item_cat, item_id, item_num = master.gacha_piece_item(target_rarity)  # goddess statue (item 115)
-                    conn.execute("INSERT INTO user_items (viewer_id, item_id, number) VALUES (?, ?, ?) "
-                                 "ON CONFLICT(viewer_id, item_id) DO UPDATE SET number = MIN(2000000000, number + excluded.number)",
-                                 (viewer_id, item_id, item_num))
-                    statue[item_id] = statue.get(item_id, 0) + item_num
+                    added_cards.append({"card_id": card_id, "rarity": rarity, "talent_level": 1, "skill_data_array": [], "create_time": now})
+                else:  # duplicate trainee -> goddess statues (master gacha_piece)
+                    conv = pieces_svc.trainee_duplicate(conn, master, viewer_id, card_id, rarity)
+                    if conv["common_item_id"]:
+                        got_items[conv["common_item_id"]] = got_items.get(conv["common_item_id"], 0) + conv["convert_common_item_num"]
+                    if conv["convert_piece_num"]:
+                        got_pieces[card_id] = got_pieces.get(card_id, 0) + conv["convert_piece_num"]
+                extra = master.gacha_additional_pieces(gacha_id, 1, card_id, rarity)  # banner bonus pieces, new or not
+                if extra:
+                    pieces_svc.add(conn, viewer_id, card_id, extra)
+                    got_pieces[card_id] = got_pieces.get(card_id, 0) + extra
+                    conv["piece_id"] = card_id
             else:
                 exists = conn.execute(
                     "SELECT stock FROM user_support_cards WHERE viewer_id = ? AND support_card_id = ?",
@@ -175,7 +182,7 @@ def exec_gacha(
                         """,
                         (viewer_id, card_id, now),
                     )
-                else:
+                else:  # a duplicate support card is a spare copy (stock) for limit breaking, nothing converts
                     conn.execute(
                         "UPDATE user_support_cards SET stock = stock + 1 WHERE viewer_id = ? AND support_card_id = ?",
                         (viewer_id, card_id),
@@ -185,12 +192,8 @@ def exec_gacha(
                 {
                     "card_type": card_type,
                     "card_id": card_id,
-                    "piece_id": card_id if pieces else 0,
-                    "common_item_category": item_cat,
-                    "common_item_id": item_id,
-                    "convert_piece_num": pieces if card_type == 1 else (0 if new_flag else 5),
-                    "convert_common_item_num": item_num if card_type == 1 else (0 if new_flag else 1),
-                    "additional_piece_num": 0,
+                    **conv,
+                    "additional_piece_num": extra,
                     "new_flag": new_flag,
                     "win_prize": target_rarity,
                 }
@@ -204,12 +207,16 @@ def exec_gacha(
             (viewer_id, gacha_id, draw_num, rng_seed, json.dumps(results), now),
         )
 
+        owned = {i: conn.execute("SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, i)).fetchone()[0] for i in got_items}
         return {
             "gacha_result_list": results,
             "bonus_item_array": [],
             "coin_info": {"coin": acc["coin"], "fcoin": new_fcoin},
-            "reward_summary_info": None,
-            "item_list": [{"item_id": i, "number": conn.execute("SELECT number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, i)).fetchone()["number"]} for i in statue],
+            # the client adds these to its own inventory: without them statues/pieces only show after a relog
+            "reward_summary_info": {"add_item_list": [{"item_id": i, "number": n} for i, n in got_items.items()],
+                                    "add_piece_list": [{"piece_id": p, "piece_num": n} for p, n in got_pieces.items()],
+                                    "add_card_list": added_cards},
+            "item_list": [{"item_type": 0, "item_id": i, "item_num": n} for i, n in owned.items()],
             "limit_item_info": None,
             "continuous_daily_gacha_state": 0,
             "continuous_daily_gacha_count": 0,

@@ -68,7 +68,7 @@ def _chara_info(row: Any, db_path: Path, master: Any = None) -> dict[str, Any]:
     info = master.trained_card_info(row["card_id"], 0) if master is not None else {}
     supports = []
     for n, sid in enumerate(st.get("support_card_ids", []), start=1):
-        supports.append({"position": n, "support_card_id": sid, "limit_break_count": st.get("limit_breaks", {}).get(str(sid), 0), "exp": 0,
+        supports.append({"position": n, "support_card_id": sid, "limit_break_count": st.get("limit_breaks", {}).get(str(sid), 0), "exp": st.get("exps", {}).get(str(sid), 0),
                          "owner_viewer_id": 0, "rental_type": 0, "is_rental": False})
     friend = st.get("friend") or {}
     if friend.get("support_card_id") and len(supports) < 6:
@@ -83,7 +83,7 @@ def _chara_info(row: Any, db_path: Path, master: Any = None) -> dict[str, Any]:
         **{k: info.get(k, 7) for k in ("proper_ground_turf", "proper_ground_dirt", "proper_distance_short", "proper_distance_mile",
                                        "proper_distance_middle", "proper_distance_long", "proper_running_style_nige", "proper_running_style_senko",
                                        "proper_running_style_sashi", "proper_running_style_oikomi")},
-        "talent_level": st.get("talent_level", 1), "skill_array": [], "disable_skill_id_array": [], "skill_tips_array": [],
+        "talent_level": st.get("talent_level", 1), "skill_array": st.get("skills", []), "disable_skill_id_array": [], "skill_tips_array": [],
         "support_card_array": supports, "succession_trained_chara_id_1": st.get("parent1", 0), "succession_trained_chara_id_2": st.get("parent2", 0),
         "turn": row["turn"], "skill_point": row["skill_point"], "short_cut_state": 1, "state": 0, "playing_state": 1,
         "scenario_id": row["scenario_id"], "route_id": 0, "start_time": st.get("start_time", row["updated_at"]),
@@ -118,12 +118,16 @@ def start_run(
     friend = start.get("friend_support_card_info") if isinstance(start.get("friend_support_card_info"), dict) else {}
     supports = [int(s) for s in (start.get("support_card_ids") or []) if s][:6]
     with db_session(db_path) as conn:
-        owned = {r["support_card_id"]: r["limit_break_count"] for r in conn.execute(
-            "SELECT support_card_id, limit_break_count FROM user_support_cards WHERE viewer_id = ?", (viewer_id,))}
-        state = {"support_card_ids": supports, "limit_breaks": {str(s): owned.get(s, 0) for s in supports},
+        rows = conn.execute("SELECT support_card_id, limit_break_count, exp FROM user_support_cards WHERE viewer_id = ?", (viewer_id,)).fetchall()
+        owned = {r["support_card_id"]: r["limit_break_count"] for r in rows}
+        exps = {str(r["support_card_id"]): r["exp"] for r in rows}
+        card = conn.execute("SELECT rarity, talent_level FROM user_cards WHERE viewer_id = ? AND card_id = ?", (viewer_id, card_id)).fetchone()
+        state = {"support_card_ids": supports, "exps": {str(s): exps.get(str(s), 0) for s in supports}, "limit_breaks": {str(s): owned.get(s, 0) for s in supports},
                  "friend": {"friend_viewer_id": int(friend.get("friend_viewer_id") or 0), "support_card_id": int(friend.get("support_card_id") or 0), "limit_break_count": 4},
                  "parent1": int(start.get("succession_trained_chara_id_1") or 0), "parent2": int(start.get("succession_trained_chara_id_2") or 0),
-                 "talent_level": int(start.get("talent_level") or 1), "start_time": now}
+                 "talent_level": int(start.get("talent_level") or (card["talent_level"] if card else 1)), "start_time": now}
+        if card:  # the owned card's upgraded stars, not the master default
+            state["rarity"] = card["rarity"]
         cur = conn.execute(
             """
             INSERT INTO single_mode_runs
@@ -151,10 +155,6 @@ def exec_command(
     command_id: int,
     master: Any = None,
 ) -> dict[str, Any]:
-    if not single_mode_chara_id:  # the JP client does not send it: use the newest unfinished run
-        with db_session(db_path) as conn:
-            r = conn.execute("SELECT MAX(single_mode_chara_id) AS i FROM single_mode_runs WHERE viewer_id = ? AND status = 'active'", (viewer_id,)).fetchone()
-        single_mode_chara_id = r["i"] or 0
     if command_id not in TRAINING_COMMANDS and command_id not in (REST, OUTING):
         # races/events are not simulated: answer with the unchanged turn instead of an HTTP 500 ("Communication error")
         with db_session(db_path) as conn:

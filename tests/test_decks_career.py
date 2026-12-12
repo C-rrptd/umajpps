@@ -71,7 +71,7 @@ def test_career_uses_real_command_ids(tmp_path: Path) -> None:
         assert run(701).status_code == 200 and run(301).status_code == 200
         assert run(801).status_code == 200  # race: unchanged state, never a 500
         resumed = c.post("/umamusume/single_mode/load", json={"viewer_id": vid}).json()["data"]
-        assert resumed["chara_info"]["turn"] == 5
+        assert resumed["single_mode_load_common"]["chara_info"]["turn"] == 5  # dump.cs: SingleModeLoadCommon is nested
 
 
 def test_jp_shape_fills_unwired_endpoints(tmp_path: Path) -> None:

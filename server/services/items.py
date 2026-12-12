@@ -88,6 +88,22 @@ def add_support_copies(conn: Any, viewer_id: int, card_id: int, n: int, now: str
     return {"new": new, "before": before, "after": after, "over": over}
 
 
+def maxout_support(conn: Any, master: Any, viewer_id: int | None = None) -> int:
+    """MLB is not just limit_break_count 4: the client derives the card level from exp, so a granted MLB card with exp 0 sits at
+    level 1. Raise exp to the total_exp of the MLB level cap (master support_card_limit/support_card_level) for every MLB card
+    (one viewer, or all). Never lowers exp. Returns rows changed."""
+    q = "SELECT viewer_id, support_card_id, exp FROM user_support_cards WHERE limit_break_count >= ?" + (" AND viewer_id = ?" if viewer_id else "")
+    n = 0
+    if not hasattr(master, "support_max_exp"):
+        return 0
+    for r in conn.execute(q, (MAX_LB, viewer_id) if viewer_id else (MAX_LB,)).fetchall():
+        top = master.support_max_exp(r["support_card_id"], MAX_LB)
+        if top and r["exp"] < top:
+            conn.execute("UPDATE user_support_cards SET exp = ? WHERE viewer_id = ? AND support_card_id = ?", (top, r["viewer_id"], r["support_card_id"]))
+            n += 1
+    return n
+
+
 def exchange(db_path: Path, master: Any, viewer_id: int, req: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
     """item/exchange[_multi] (shop buy). master item_exchange: reward = change_item_category/id/num, price = pay_item_id/num
     (an exchange ticket such as item 356 for a support card, or a shop coin).
@@ -181,6 +197,8 @@ def limit_break_support(db_path: Path, viewer_id: int, req: dict[str, Any], base
                 raise ValueError(f"Not enough item {item_id}")
             conn.execute("UPDATE user_items SET number = number - ? WHERE viewer_id = ? AND item_id = ?", (cost, viewer_id, item_id))
         conn.execute("UPDATE user_support_cards SET limit_break_count = ?, stock = ? WHERE viewer_id = ? AND support_card_id = ?", (lb, stock, viewer_id, cid))
+        if lb >= MAX_LB and master is not None:
+            maxout_support(conn, master, viewer_id)
         left = conn.execute("SELECT item_id, number FROM user_items WHERE viewer_id = ? AND item_id = ?", (viewer_id, item_id)).fetchone()
     out = {**base, "support_card_data": {**dict(card), "limit_break_count": lb, "stock": stock}}
     if "limit_break_item_id" in req:

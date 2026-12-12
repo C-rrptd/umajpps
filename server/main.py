@@ -21,12 +21,10 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import career_prep, decks, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
-from server.services import upgrades
+from server.services import career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
-jp_features.HANDLERS.update(upgrades.HANDLERS)  # card/item upgrade + sell endpoints
 _ENDPOINT: contextvars.ContextVar[str] = contextvars.ContextVar("umaps_endpoint", default="")
 _NO_CONFORM = ("tool/",)  # auth/bootstrap replies stay exactly as built
 
@@ -38,6 +36,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         init_db(cfg.db_path)
         seed_default_variables(cfg.db_path)
+        with db_session(cfg.db_path) as conn:  # cards given at MLB before this fix sit at exp 0 = level 1
+            items.maxout_support(conn, app.state.master)
         yield
 
     app = FastAPI(title="Umamusume JP Private Server", version="0.1.0", lifespan=lifespan)
@@ -361,31 +361,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         res = schema.merge(res, schema.response_for("gacha/exec", cfg.db_path.parent / "response_schema.json"))
         return _reply(vid, req.get("sid", ""), res, fmt)
 
-    @app.post("/umamusume/single_mode/start")
-    @app.post("/single_mode/start")
-    async def single_mode_start(request: Request) -> Response:
-        req, fmt = await _parse(request)
-        vid = int(req["viewer_id"])
-        common = req.get("start_chara") or req.get("single_mode_start_request_common") or req  # the JP client nests the pick under start_chara
-        res = training.start_run(
-            cfg.db_path,
-            viewer_id=vid,
-            card_id=int(common.get("card_id", 100101)),
-            scenario_id=int(common.get("scenario_id", 1)),
-            seed=int(common.get("seed", cfg.default_seed)),
-            start=common,
-            master=app.state.master,
-        )
-        return _reply(vid, req.get("sid", ""), _full("single_mode/start", res), fmt)
-
-    @app.post("/umamusume/single_mode/load")
-    @app.post("/single_mode/load")
-    async def single_mode_load(request: Request) -> Response:
-        req, fmt = await _parse(request)
-        vid = _vid(req)
-        res = training.load_run(cfg.db_path, vid, app.state.master) or {}
-        return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), _full("single_mode/load", res), fmt)
-
     @app.post("/umamusume/support_card_deck/change_party")
     @app.post("/support_card_deck/change_party")
     async def deck_change_party(request: Request) -> Response:
@@ -409,21 +384,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lenders["rental_support_card_info"] = {"rental_num": 0, "campaign_rental_support_data_id": 0}
         return _reply(vid, request.headers.get("sid") or str(req.get("sid", "")), lenders, fmt)
 
-    @app.post("/umamusume/single_mode/exec_command")
-    @app.post("/single_mode/exec_command")
-    async def single_mode_exec_command(request: Request) -> Response:
-        req, fmt = await _parse(request)
-        vid = int(req["viewer_id"])
-        common = req.get("single_mode_exec_command_request_common", req)
-        res = training.exec_command(
-            cfg.db_path,
-            viewer_id=vid,
-            single_mode_chara_id=int(common.get("single_mode_chara_id") or 0),
-            command_id=int(common["command_id"]),
-            master=app.state.master,
-        )
-        return _reply(vid, req.get("sid", ""), res, fmt)
-
     @app.post("/umamusume/single_mode/race_sim")
     @app.post("/single_mode/race_sim")
     async def single_mode_race_sim(request: Request) -> Response:
@@ -435,18 +395,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             single_mode_chara_id=int(req["single_mode_chara_id"]),
             race_program_id=int(req.get("race_program_id", 1001)),
             seed=req.get("seed"),
-        )
-        return _reply(vid, req.get("sid", ""), res, fmt)
-
-    @app.post("/umamusume/single_mode/finish")
-    @app.post("/single_mode/finish")
-    async def single_mode_finish(request: Request) -> Response:
-        req, fmt = await _parse(request)
-        vid = int(req["viewer_id"])
-        res = training.finish_run(
-            cfg.db_path,
-            viewer_id=vid,
-            single_mode_chara_id=int(req["single_mode_chara_id"]),
         )
         return _reply(vid, req.get("sid", ""), res, fmt)
 
@@ -568,21 +516,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _reply(vid, sid, {"user_info": ui}, fmt)
         # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
-        family, _, call = endpoint.partition("/")
-        # Each scenario has its own URL family (single_mode_onsen/start, single_mode_ramen/exec_command, ...). Without this
-        # they got an all-zero default reply and the client stalled after the Start button.
-        if data is None and family.startswith("single_mode") and call in ("start", "load", "exec_command"):
-            if call == "start":
-                common = req.get("start_chara") or req
-                data = training.start_run(cfg.db_path, viewer_id=_vid(req), card_id=int(common.get("card_id", 100101)),
-                                          scenario_id=int(common.get("scenario_id", 1)), seed=int(common.get("seed", cfg.default_seed)),
-                                          start=common, master=app.state.master)
-            elif call == "load":
-                data = training.load_run(cfg.db_path, _vid(req), app.state.master) or {}
-            else:
-                data = training.exec_command(cfg.db_path, viewer_id=_vid(req), single_mode_chara_id=int(req.get("single_mode_chara_id") or 0),
-                                             command_id=int(req["command_id"]), master=app.state.master)
-        elif data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
+        if data is None:
+            data = career.handle(endpoint, cfg.db_path, app.state.master, _vid(req), req)  # every scenario's single_mode_*/<call>
+            if data is not None:
+                data = schema.merge(data, schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {})  # <scenario>_data_set
+        if data is None and endpoint in upgrades.HANDLERS:
+            base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
+            try:
+                data = {**base, **upgrades.HANDLERS[endpoint](cfg.db_path, app.state.master, _vid(req), req)}
+            except ValueError as exc:  # not enough items/pieces: refused like the real server, nothing is spent
+                return _reply(vid, sid, {}, fmt, result_code=205, error_message=str(exc))
+        if data is None and endpoint == "trained_chara/load":  # schema default is an empty list: it would wipe the parents
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
             data["trained_chara_array"] = veterans.trained_chara_list(cfg.db_path, _vid(req), app.state.master)
         elif data is None and endpoint in jp_features.HANDLERS:

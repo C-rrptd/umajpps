@@ -1,0 +1,10 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
+
+server\services\career.py   START no longer subtracts TP (it never recovered, so after a few careers the client refused START by itself);
+                            every career call is also written in full (request + reply) to data\career_trace.jsonl
+tools\rea_extract.py  NEW   run once on your PC: python tools\rea_extract.py
+                            -> decoded\master\<table>.json (every master.mdb table), decoded\meta\_tables.md,
+                               decoded\metadata_strings.txt + decoded\endpoints_exact.json (from global-metadata.dat)
+tests\test_career_tp.py, tests\test_rea_extract.py  NEW
+
+NOT fixed, cause not found: stall at the inspiration step. After a stall send data\career_trace.jsonl.

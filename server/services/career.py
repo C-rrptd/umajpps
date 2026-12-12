@@ -41,9 +41,9 @@ def _start(db_path: Path, master: Any, vid: int, req: dict[str, Any]) -> dict[st
     pick = common.get("start_chara") or req.get("start_chara") or common  # the pick: card, decks, parents, scenario
     with db_session(db_path) as conn:  # a new career replaces an unfinished one, like the real "give up and start"
         conn.execute("UPDATE single_mode_runs SET status = 'abandoned' WHERE viewer_id = ? AND status = 'active'", (vid,))
-        use_tp = int(common.get("use_tp") or 0)
-        if use_tp:
-            conn.execute("UPDATE accounts SET tp = MAX(0, tp - ?) WHERE viewer_id = ?", (use_tp, vid))
+        # Private server: a start costs no TP. TP never recovers here (max_recovery_time 0), so charging use_tp emptied it after
+        # a few careers and the client then refused START on its own, before sending anything. Keep the account at full TP.
+        conn.execute("UPDATE accounts SET tp = MAX(tp, 100) WHERE viewer_id = ?", (vid,))
     res = training.start_run(db_path, viewer_id=vid, card_id=int(pick.get("card_id") or 100101),
                              scenario_id=int(pick.get("scenario_id") or 1), seed=int(pick.get("seed") or 42), start=pick, master=master)
     with db_session(db_path) as conn:
@@ -218,5 +218,10 @@ def trace(db_path: Path, endpoint: str, req: dict[str, Any], data: dict[str, Any
             conn.execute("DELETE FROM career_trace WHERE id <= (SELECT MAX(id) - 200 FROM career_trace)")
         if endpoint.endswith("/start") or endpoint == "single_mode/start":  # the exact reply the client choked on, for offline checking
             (db_path.parent / "last_career_start.json").write_text(json.dumps({"endpoint": endpoint, "data": data}, ensure_ascii=False), encoding="utf-8")
+        jl = db_path.parent / "career_trace.jsonl"
+        if jl.exists() and jl.stat().st_size > 8_000_000:  # keep the newest part only
+            jl.write_text("", encoding="utf-8")
+        with jl.open("a", encoding="utf-8") as f:  # full bodies: upload this after a stall
+            f.write(json.dumps({"at": utc_now_iso(), "endpoint": endpoint, "req": req, "reply": data}, ensure_ascii=False, default=str) + "\n")
     except Exception:  # tracing must never break a career call
         pass

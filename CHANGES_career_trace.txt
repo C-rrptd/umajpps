@@ -1,0 +1,5 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first.
+
+server\services\career.py        trace(): every career call is recorded in table career_trace of data\private_server.db
+server\main.py                   calls career.trace
+tests\test_every_endpoint.py     all 303 JP endpoints answer 200 with the real reply shape (career included)

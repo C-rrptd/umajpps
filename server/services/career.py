@@ -64,11 +64,46 @@ def _gain_skills(db_path: Path, row: Any, req: dict[str, Any]) -> None:
                      (json.dumps(st), utc_now_iso(), row["single_mode_chara_id"]))
 
 
+FESTA_CALLS = {"start", "load", "exec_command", "check_event", "check_point", "race_entry", "race_out", "continue", "gain_skills",
+               "change_short_cut", "attach_advice", "festa_live", "finish_claw_crane"}
+TRAIN_CMDS = (101, 105, 102, 103, 106)
+
+
+def festa_data_set(master: Any) -> dict[str, Any]:
+    """festa_data_set (Great Food Festival, scenario 15) from master single_mode_15_act_info / act_member. The capture has no festa
+    call, so the schema default was all zero: no act types, no commands, and the client never left the start screen.
+    ponytail: need_act_gauge 100, max_act_level 5 and gauge gains 0 are placeholders (no master column found); real values need a capture."""
+    acts = [r["act_type"] for r in master.rows("SELECT act_type FROM single_mode_15_act_info ORDER BY act_type")] or [1, 2, 3, 4, 5]
+    members = master.rows("SELECT act_type, chara_id FROM single_mode_15_act_member ORDER BY act_type, priority DESC")
+    gains = [{"act_type": a, "gain_act_gauge": 0} for a in acts]
+    return {
+        "festa_info": {"summer_camp_remain_turn_num": 0, "max_act_level": 5, "act_training_step": 0},
+        "command_info_array": [{"command_type": 1, "command_id": c, "params_inc_dec_info_array": [], "predict_gain_act_gauge_array": gains,
+                                "is_upper_training_event_occurred": False} for c in TRAIN_CMDS],
+        "evaluation_info_array": [{"target_id": 0, "chara_id": m["chara_id"], "act_type": m["act_type"]} for m in members],
+        "advice_info_array": [],
+        "act_info_array": [{"act_type": a, "act_gauge": 0, "level": 1, "need_act_gauge": 100, "act_training_state": 0, "advice_id": 0,
+                            "friend_outing_gain_act_level": 0} for a in acts],
+        "check_point_result_array": [],
+        "command_gain_act_gauge_array": [{"command_type": 1, "predict_gain_act_gauge_array": gains}],
+        "not_up_parameter_info": {"is_overflow_act_gauge_event_gain": False, "is_overflow_act_level_event_gain": False, "not_level_up_act_type_array": []},
+        "auto_setting_info": {"auto_call_preset_id": 0, "preset_array": []},
+    }
+
+
 def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, Any]) -> dict[str, Any] | None:
     """Reply data for a career call, or None when `endpoint` is not one."""
     family, _, call = endpoint.partition("/")
     if not (family == "single_mode" or family.startswith("single_mode_")) or not call:
         return None
+    res = _handle(endpoint, db_path, master, vid, req)
+    if res is not None and family == "single_mode_festa" and call in FESTA_CALLS:
+        res["festa_data_set"] = festa_data_set(master)
+    return res
+
+
+def _handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, Any]) -> dict[str, Any] | None:
+    family, _, call = endpoint.partition("/")
     if call == "start":
         return _start(db_path, master, vid, req)
     row = _active(db_path, vid, req)
@@ -90,3 +125,16 @@ def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, A
     # check_event, race_*, continue, change_running_style, multi_race_reserve, <scenario-only calls>...: the current turn.
     # ponytail: events/races are not simulated, the turn is echoed so the client never hangs; simulate them here when needed.
     return _state(db_path, row, master)
+
+
+def trace(db_path: Path, endpoint: str, req: dict[str, Any], data: dict[str, Any]) -> None:
+    """One row per career call (endpoint, request keys, reply keys), newest 200 kept: after a stall the last rows name the call
+    (read the career_trace table of the .db; no log file needed)."""
+    try:
+        with db_session(db_path) as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS career_trace (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, endpoint TEXT, req_keys TEXT, reply_keys TEXT)")
+            conn.execute("INSERT INTO career_trace (at, endpoint, req_keys, reply_keys) VALUES (?, ?, ?, ?)",
+                         (utc_now_iso(), endpoint, ",".join(sorted(map(str, req)))[:400], ",".join(sorted(map(str, data)))[:400]))
+            conn.execute("DELETE FROM career_trace WHERE id <= (SELECT MAX(id) - 200 FROM career_trace)")
+    except Exception:  # tracing must never break a career call
+        pass

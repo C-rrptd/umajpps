@@ -21,7 +21,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import persist, career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -151,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ep = _ENDPOINT.get()
         if result_code == 1 and ep and not ep.startswith(_NO_CONFORM):
             data = jp_schema.conform(ep, data)  # real JP reply shape: no missing fields, no null where the client wants an object
+            data = schema.merge(data, schema.response_for(ep, cfg.db_path.parent / "response_schema.json") or {})  # endpoints the JP capture lacks: class-dump fields
         payload = wrap_response(
             viewer_id=viewer_id,
             sid=sid,
@@ -519,6 +520,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if data is None:
             data = career.handle(endpoint, cfg.db_path, app.state.master, _vid(req), req)  # every scenario's single_mode_*/<call>
             if data is not None:
+                career.trace(cfg.db_path, endpoint, req, data)
                 data = schema.merge(data, schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {})  # <scenario>_data_set
         if data is None and endpoint in upgrades.HANDLERS:
             base = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json") or {}
@@ -560,6 +562,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             data = schema.response_for(endpoint, cfg.db_path.parent / "response_schema.json")
             if data is None:
                 data = stubs.KNOWN.get(endpoint, {})
+            data = persist.apply(cfg.db_path, _vid(req), endpoint, req, data)  # save_/set_/update_ calls are kept, get/load/index replay them
         data = items.overlay(cfg.db_path, _vid(req), data, req)
         return _reply(vid, sid, data, fmt, result_code=1)
 

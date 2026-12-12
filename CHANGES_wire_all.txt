@@ -1,0 +1,8 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
+
+server\main.py                   replies of endpoints the JP capture lacks are completed from the game class dump (no missing fields);
+                                 save/set/update calls are remembered (persist)
+server\services\persist.py NEW   setter calls (set_/save_/update_/change_/register/add_) store their request fields per category;
+                                 get/load/index calls of that category replay them
+tests\test_every_endpoint.py     + persist test
+tests\sweep_class_endpoints.py.txt  the sweep used: all 721 class-dump endpoints answer 200 (rename to .py, run with PYTHONPATH=.)

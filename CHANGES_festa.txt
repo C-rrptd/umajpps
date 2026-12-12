@@ -1,0 +1,6 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
+
+server\services\career.py        single_mode_festa/* now carries a real festa_data_set (act types, commands, members from master single_mode_15_*).
+                                 Cause of the stall: the JP capture has no festa calls, so the client got an all-zero festa_data_set.
+                                 need_act_gauge=100, max_act_level=5 and gauge gains=0 are placeholders (no master column found).
+tests\test_every_endpoint.py     + festa_data_set test

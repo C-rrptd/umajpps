@@ -54,7 +54,7 @@ def test_live_theater_saves_and_presets_persist(tmp_path: Path) -> None:
         assert _post(c, "live_theater/index", vid)["data"]["live_theater_save_info_array"] == []
         _post(c, "live_theater/live_start", vid, live_theater_save_info={"music_id": 1001, "x": 1})
         _post(c, "live_theater/live_start", vid, live_theater_save_info={"music_id": 1001, "x": 2})  # same song replaces
-        assert _post(c, "live_theater/index", vid)["data"]["live_theater_save_info_array"] == [{"music_id": 1001, "x": 2}]
+        assert [{k: v for k, v in e.items() if k in ("music_id", "x")} for e in _post(c, "live_theater/index", vid)["data"]["live_theater_save_info_array"]] == [{"music_id": 1001, "x": 2}]  # + the class fields dumpshape completes
         _post(c, "live_theater_performers_preset/update", vid, preset={"preset_id": 0, "preset_name": "A", "member_info_array": [1]})
         _post(c, "live_theater_performers_preset/update", vid, preset={"preset_id": 1, "preset_name": "B", "member_info_array": [2]})
         assert _post(c, "live_theater_performers_preset/index", vid)["data"]["preset_array"] == [{"preset_id": 1, "preset_name": "B", "member_info_array": [2]}]

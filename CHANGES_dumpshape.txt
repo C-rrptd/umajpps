@@ -1,0 +1,23 @@
+Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
+
+Career stall after the prologue (Legacy passed on!): your career_trace shows the last call was single_mode_festa/start and nothing after it,
+so the client froze while reading the start reply. The reply had null objects the client dereferences
+(training_roadmap_selected_info.character.speed/stamina/power/guts/wiz, succession_character.identifier) and no support_card_array[].training_partner_state.
+
+server\services\dumpshape.py  NEW   last pass on EVERY reply: fills missing/null fields to the game's own class layout (zero values), real values untouched
+server\main.py                      calls dumpshape.complete after conform/merge
+data\decoded\response_types.json, reply_classes.json   endpoint -> reply class, and the classes it reaches (1006 endpoints)
+decoded\                            full decode of dump.cs: endpoints.json (request fields + reply tree), classes.json (52380 classes), enums.json (3415, names only)
+tools\decode_dump.py                python tools\decode_dump.py <dump.cs> decoded   (rerun after a game update; copy response_types.json + reply_classes.json into data\decoded)
+tools\check_reply.py                compare any reply dict with a class: check(reply, "Gallop.SingleModeStartCommon")
+tests\test_dumpshape.py NEW, tests\test_jp_features.py (live theater test compares the saved fields only)
+
+NOT done: global-metadata.dat is not on disk in this build (il2cpp_data\Metadata is empty), so dump.cs is the decoded source; GameAssembly.dll is not in il2cpp_dump.
+Zero values keep the client from crashing; real values for events, races, festa gauges still need captures (see ponytail notes in career.py).
+
+client\frida_connect.js   TRACE=false (top of file): the per-exception Thread.backtrace + method-map lookup and the per-file-call DAT MISS hook ran on the game
+                          thread for every exception / CreateFileW; they are now diagnostics only (set TRACE = true while chasing a crash). Frida was not
+                          available to me, so the launch stall / background freeze fix is by reading the code, NOT measured: please test.
+decoded\meta_schema.md    meta is already decrypted (asset catalog); schema written down.
+Already in your repo (checked): gacha duplicate -> goddess statue (item 115), start script dump off by default.
+Festa: master single_mode_15_act_info maps act_type 1..5 -> command_id 5101..5105. act_effect has no gauge threshold column, so need_act_gauge stays a placeholder.

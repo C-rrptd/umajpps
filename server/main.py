@@ -21,7 +21,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import persist, career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import dumpshape, persist, career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -152,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if result_code == 1 and ep and not ep.startswith(_NO_CONFORM):
             data = jp_schema.conform(ep, data)  # real JP reply shape: no missing fields, no null where the client wants an object
             data = schema.merge(data, schema.response_for(ep, cfg.db_path.parent / "response_schema.json") or {})  # endpoints the JP capture lacks: class-dump fields
+            data = dumpshape.complete(ep, data)  # last pass: every field and object of the game's own class, nothing null
         payload = wrap_response(
             viewer_id=viewer_id,
             sid=sid,

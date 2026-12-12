@@ -3,8 +3,10 @@
  * Uses GameAssembly.dll's exported il2cpp_* reflection API so it works
  * across Steam updates without hardcoded RVAs.
  */
-
 "use strict";
+// Heavy diagnostics (per-exception backtrace, per-file-call DAT MISS log) stay off: they run on the game thread and stall boot/resume.
+// Set to true only while chasing a crash.
+const TRACE = false;
 
 const PRIVATE_API_BASE = "http://127.0.0.1:8000/umamusume";
 const PRIVATE_HOST_BASE = "http://127.0.0.1:8000";
@@ -433,8 +435,10 @@ function installHooks(mod) {
     // IL2CPP raises every managed exception through SEH, so this fires hundreds of times at boot. Print each distinct
     // managed call chain once (frames that resolve to a Class.Method) and skip pure-native noise and single-step.
     const seenSig = new Set();
-    Process.setExceptionHandler((d) => {
+    const seenAt = new Set();  // cheap pre-check: backtrace + method-map lookups ran for EVERY exception on the faulting (game) thread
+    if (TRACE) Process.setExceptionHandler((d) => {
         if (d.type === "single-step") return false;
+        const at = d.type + "|" + d.address; if (seenAt.has(at)) return false; seenAt.add(at);
         const fr = frames(d.context), named = fr.filter((f) => !f.startsWith("GA+"));
         if (!named.length) return false;
         const sig = d.type + "|" + named.slice(0, 6).join("<");
@@ -495,7 +499,7 @@ const waitReady = setInterval(() => {
 
 // 14. Which dat file does the client fail to find? ("video load failed -> title" names no file.) Log every failed
 // CreateFileW / GetFileAttributes* under Persistent\dat. The last path is the hash to look up in meta (a.h).
-(() => {
+if (TRACE) (() => {  // a JS callback on every file call of the game: diagnostics only
     const kb = Process.findModuleByName("kernelbase.dll") || Process.findModuleByName("kernel32.dll");
     const isDat = (p) => p && /\\dat\\/i.test(p);
     const miss = (fn, path) => console.error(`[umaps] DAT MISS ${fn}: ${path}`);

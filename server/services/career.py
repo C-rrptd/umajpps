@@ -113,6 +113,29 @@ def festa_data_set(master: Any) -> dict[str, Any]:
     }
 
 
+def _chara_info_of(res: dict[str, Any]) -> dict[str, Any]:
+    """chara_info of a career reply: top level (exec_command ...) or inside the *_common wrapper (start, load)."""
+    if isinstance(res.get("chara_info"), dict):
+        return res["chara_info"]
+    return next((v["chara_info"] for v in res.values() if isinstance(v, dict) and isinstance(v.get("chara_info"), dict)), {})
+
+
+def ura_data_set(info: dict[str, Any], master: Any) -> dict[str, Any]:
+    """ura_data_set (URA, scenario 1). The schema default is all empty: no command rows and no partner rows, the same defect
+    that froze festa on its start screen. Command rows mirror home_info (type, id); partner rows are the six support slots.
+    shortcut: versus_event_partner_id 0 and member_state 0 (no URA versus events or partner states simulated), need a capture to fill them."""
+    cmds = [(1, c) for c in TRAIN_CMDS] + [(3, 301), (4, 401), (7, 701), (8, 801)]
+    members = []
+    for s in info.get("support_card_array", []):
+        try:
+            r = master.row("SELECT chara_id FROM support_card_data WHERE id = ?", (int(s["support_card_id"]),))
+        except Exception:  # no master loaded (tests): the partner row still exists, its chara is unknown
+            r = None
+        members.append({"target_id": s["position"], "chara_id": int((r or {}).get("chara_id") or 0), "member_state": 0})
+    return {"command_info_array": [{"command_type": t, "command_id": c, "versus_event_partner_id": 0} for t, c in cmds],
+            "evaluation_info_array": members, "versus_level": 0}
+
+
 def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, Any]) -> dict[str, Any] | None:
     """Reply data for a career call, or None when `endpoint` is not one."""
     family, _, call = endpoint.partition("/")
@@ -121,6 +144,8 @@ def handle(endpoint: str, db_path: Path, master: Any, vid: int, req: dict[str, A
     res = _handle(endpoint, db_path, master, vid, req)
     if res is not None and family == "single_mode_festa" and call in FESTA_CALLS:
         res["festa_data_set"] = festa_data_set(master)
+    if res and family == "single_mode" and call != "finish" and (info := _chara_info_of(res)):
+        res["ura_data_set"] = ura_data_set(info, master)
     return res
 
 

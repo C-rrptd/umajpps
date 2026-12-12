@@ -36,8 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         init_db(cfg.db_path)
         seed_default_variables(cfg.db_path)
-        with db_session(cfg.db_path) as conn:  # cards given at MLB before this fix sit at exp 0 = level 1
-            items.maxout_support(conn, app.state.master)
+        # ponytail: MLB exp healing at startup disabled while load/index failure is bisected; re-enable: items.maxout_support(conn, master)
         yield
 
     app = FastAPI(title="Umamusume JP Private Server", version="0.1.0", lifespan=lifespan)

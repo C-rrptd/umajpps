@@ -136,5 +136,7 @@ def trace(db_path: Path, endpoint: str, req: dict[str, Any], data: dict[str, Any
             conn.execute("INSERT INTO career_trace (at, endpoint, req_keys, reply_keys) VALUES (?, ?, ?, ?)",
                          (utc_now_iso(), endpoint, ",".join(sorted(map(str, req)))[:400], ",".join(sorted(map(str, data)))[:400]))
             conn.execute("DELETE FROM career_trace WHERE id <= (SELECT MAX(id) - 200 FROM career_trace)")
+        if endpoint.endswith("/start") or endpoint == "single_mode/start":  # the exact reply the client choked on, for offline checking
+            (db_path.parent / "last_career_start.json").write_text(json.dumps({"endpoint": endpoint, "data": data}, ensure_ascii=False), encoding="utf-8")
     except Exception:  # tracing must never break a career call
         pass

@@ -5,3 +5,5 @@ data/*.fixed.db
 *.crdownload
 
 umaps/
+data/dl_cache/
+data/backups/

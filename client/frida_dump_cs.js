@@ -1,6 +1,6 @@
 /**
  * Dumps classes, fields (with offsets), enums and methods (with RVAs) from the running client through GameAssembly.dll's il2cpp_* exports.
- * Output is read by client/dump_cs.py. RVA = methodPointer - GameAssembly base: the number REA / Ghidra / IDA need to name functions.
+ * Output is read by client/dump_game.py cs. RVA = methodPointer - GameAssembly base: the number REA / Ghidra / IDA need to name functions.
  * Namespaces skipped by default: System, UnityEngine, Unity, Mono, Microsoft (set INCLUDE_ALL below to keep them).
  */
 "use strict";

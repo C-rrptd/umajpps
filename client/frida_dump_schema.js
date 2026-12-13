@@ -1,7 +1,7 @@
 /**
  * Dumps the msgpack response schema from the running client via GameAssembly.dll's il2cpp_* exports.
  * Seeds: every class whose full name contains "Response", plus Gallop.*Request classes (what the client sends). Then follows field types (skipping System and UnityEngine types).
- * Sends {fullName: [[fieldName, fieldTypeName], ...]} to client/dump_schema.py in chunks.
+ * Sends {fullName: [[fieldName, fieldTypeName], ...]} to client/dump_game.py schema in chunks.
  */
 "use strict";
 

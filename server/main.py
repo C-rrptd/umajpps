@@ -21,7 +21,7 @@ from server.master_data import MasterDataStore
 from server.models import wrap_response
 from server import jp_schema, schema
 from server.services import assets, auth, gacha, player, race, training
-from server.services import dumpshape, persist, career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, readstate, stubs, veterans
+from server.services import dumpshape, persist, career, career_prep, decks, upgrades, items, jp_features, live_swap, movie_fetch, stubs, veterans
 from server.services.variables import get_variable, seed_default_variables
 
 
@@ -236,7 +236,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             udid=req.get("device_id"),
         )
         snap = player.get_player_snapshot(cfg.db_path, session["viewer_id"], app.state.res_ver, app.state.master)
-        snap.update(readstate.load(cfg.db_path, session["viewer_id"]))
+        snap.update(persist.load_read(cfg.db_path, session["viewer_id"]))
         return _reply(session["viewer_id"], session["sid"], snap, fmt)
 
     @app.post("/umamusume/load/index")
@@ -254,7 +254,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sid = hdr_sid
         _force_tutorial_done(vid)
         snap = player.get_player_snapshot(cfg.db_path, vid, app.state.res_ver, app.state.master)
-        snap.update(readstate.load(cfg.db_path, vid))
+        snap.update(persist.load_read(cfg.db_path, vid))
         # same rule as gacha/index: never advertise a banner whose movie is not in dat ("no movie" error)
         m = app.state.master
         if snap.get("gacha_banner_info") and cfg.asset_dir.is_dir() and m.gacha_movie_ids():
@@ -271,8 +271,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def read_info_index(request: Request) -> Response:
         req, fmt = await _parse(request)
         vid = int(req.get("viewer_id") or request.headers.get("viewerid") or 0)
-        readstate.record(cfg.db_path, vid, req)
-        return _reply(vid, req.get("sid", ""), _full("read_info/index", readstate.load(cfg.db_path, vid)), fmt)
+        persist.record_read(cfg.db_path, vid, req)
+        return _reply(vid, req.get("sid", ""), _full("read_info/index", persist.load_read(cfg.db_path, vid)), fmt)
 
     @app.post("/umamusume/present/index")
     @app.post("/present/index")
@@ -516,7 +516,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if "comment" in req:
                 ui["comment"] = str(req["comment"])
             return _reply(vid, sid, {"user_info": ui}, fmt)
-        # Order: pasted override (Endpoints tab) > schema defaults (client/dump_schema.py) > hand-guessed stub > {}.
+        # Order: pasted override (Endpoints tab) > schema defaults (client/dump_game.py schema) > hand-guessed stub > {}.
         data = stubs.get_db_override(cfg.db_path, endpoint)
         if data is None:
             data = career.handle(endpoint, cfg.db_path, app.state.master, _vid(req), req)  # every scenario's single_mode_*/<call>

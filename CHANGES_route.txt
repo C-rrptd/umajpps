@@ -1,8 +1,0 @@
-Extract into the repo root (folder with server\ and tests\), overwrite when asked. Stop the server first, then restart.
-
-server\services\training.py   career replies now carry route_id and route_race_id_array (the character's career goals) from
-                              master.mdb single_mode_route / single_mode_route_race. They were 0 / [] before.
-tests\test_career_route.py    NEW
-
-NOT verified against the game. This is a hypothesis for the stall after "Legacy passed on", not a proven cause.
-Still empty: unchecked_event_array (the captured real start reply has events), festa_data_set, finals of scenarios other than URA.

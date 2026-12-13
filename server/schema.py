@@ -1,4 +1,4 @@
-"""Default-filled responses built from data/response_schema.json (dumped by client/dump_schema.py)."""
+"""Default-filled responses built from data/response_schema.json (dumped by client/dump_game.py schema)."""
 
 from __future__ import annotations
 

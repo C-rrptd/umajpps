@@ -9,6 +9,9 @@ Independently operated FastAPI + SQLite private backend for local Umamusume JP r
 - `server/master_data.py` — Read-only `master.mdb` and `meta_decrypted.sqlite` loader
 - `server/services/` — `auth`, `player`, `gacha`, `training`, `race`, `variables`, `assets`
 - `server/admin/` — Web control panel + audit log
+- `client/` — Frida hook (`connect_game.ps1`), dumps (`dump_game.py cs|schema`, `dump_il2cpp.py`), recorder (`record_official.py`)
+- `tools/` — `stall_report.py`, `endpoint_audit.py`, `decode_dump.py`, `rea_extract.py`, `sweep_class_endpoints.py`
+- `CHANGELOG.md` — notes from past patches
 
 ## Setup & Run
 ```powershell

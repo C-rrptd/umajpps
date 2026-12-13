@@ -63,6 +63,20 @@ def _command_info(row: Any, db_path: Path) -> dict[str, Any]:
             "continue_unlock_flag": False, "shortened_race_state": 0, "special_home_id": 0, "disable_race_turn_array": []}
 
 
+def _route(master: Any, card_id: int, scenario_id: int) -> tuple[int, list[int]]:
+    """Career goals from master.mdb: (single_mode_route.id, single_mode_route_race ids). The real JP start reply fills route_race_id_array.
+    scenario_group_id 100 = the character's own goals, 701 = the URA finals. Finals of other scenarios are not identified yet."""
+    if master is None:
+        return 0, []
+    route = master.row("SELECT id, race_set_id FROM single_mode_route WHERE chara_id = ? AND scenario_id IN (?, 0) "
+                       "ORDER BY scenario_id DESC, priority LIMIT 1", (card_id // 100, scenario_id))
+    if not route:
+        return 0, []
+    races = master.rows("SELECT id FROM single_mode_route_race WHERE race_set_id = ? AND scenario_group_id IN (100, ?) ORDER BY turn, id",
+                        (route["race_set_id"], 701 if scenario_id == 1 else 100))
+    return route["id"], [r["id"] for r in races]
+
+
 def _chara_info(row: Any, db_path: Path, master: Any = None) -> dict[str, Any]:
     st = _state(row)
     info = master.trained_card_info(row["card_id"], 0) if master is not None else {}
@@ -74,6 +88,7 @@ def _chara_info(row: Any, db_path: Path, master: Any = None) -> dict[str, Any]:
     if friend.get("support_card_id") and len(supports) < 6:
         supports.append({"position": len(supports) + 1, "support_card_id": friend["support_card_id"], "limit_break_count": friend.get("limit_break_count", 4),
                          "exp": 0, "owner_viewer_id": int(friend.get("friend_viewer_id") or 0), "rental_type": 1, "is_rental": True})
+    route_id, route_races = _route(master, row["card_id"], row["scenario_id"])
     out: dict[str, Any] = {
         "single_mode_chara_id": row["single_mode_chara_id"], "card_id": row["card_id"], "chara_grade": 1,
         **{s: row[s] for s in STATS}, "vital": row["vital"],
@@ -86,11 +101,11 @@ def _chara_info(row: Any, db_path: Path, master: Any = None) -> dict[str, Any]:
         "talent_level": st.get("talent_level", 1), "skill_array": st.get("skills", []), "disable_skill_id_array": [], "skill_tips_array": [],
         "support_card_array": supports, "succession_trained_chara_id_1": st.get("parent1", 0), "succession_trained_chara_id_2": st.get("parent2", 0),
         "turn": row["turn"], "skill_point": row["skill_point"], "short_cut_state": 1, "state": 0, "playing_state": 1,
-        "scenario_id": row["scenario_id"], "route_id": 0, "start_time": st.get("start_time", row["updated_at"]),
+        "scenario_id": row["scenario_id"], "route_id": route_id, "start_time": st.get("start_time", row["updated_at"]),
         "evaluation_info_array": [{"target_id": s["position"], "training_partner_id": s["position"], "evaluation": 0, "is_outing": 0,
                                    "story_step": 0, "is_appear": 1, "group_outing_info_array": []} for s in supports],
         "training_level_info_array": [{"command_id": c, "level": 1} for c in (101, 102, 103, 105, 106)],
-        "nickname_id_array": [], "chara_effect_id_array": [], "route_race_id_array": [], "guest_outing_info_array": [], "skill_upgrade_info_array": [],
+        "nickname_id_array": [], "chara_effect_id_array": [], "route_race_id_array": route_races, "guest_outing_info_array": [], "skill_upgrade_info_array": [],
         "is_non_short_cut_unchecked_event": 0,
     }
     return out
